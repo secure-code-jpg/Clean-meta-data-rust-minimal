@@ -4,6 +4,8 @@ GitHub Actions is the build and test environment. The workflow checks the manife
 
 The [fixture directory](../tests/fixtures) stores tiny hex-encoded images and silent FLAC, MP3, Opus and Vorbis clips. The tests insert synthetic tags, compare the filtered bytes with the expected payload and verify a second cleaning pass changes nothing. The filesystem tests use disposable directories. The Office tests construct synthetic packages for all six types, compare retained content, and reject risky entries. They do not validate rendering in desktop office suites.
 
+The integration tests start the same preview worker as the app using synthetic files and check that an input changed after discovery is rejected. An isolated test process installs the syscall filter and checks that opening a path and creating a socket fail. Other tests cover malformed and excessive replies, cancellation, skipped entries, deduplication and unchanged replacements. The Flatpak check verifies the worker under the installed sandbox.
+
 ## Real desktop checks
 
 Use only disposable copies. Test on a Wayland desktop with a working file chooser backend.

@@ -106,7 +106,7 @@ impl State {
                     results.push(Ok(saved.note));
                 }
                 Err(_) if self.stop.load(Ordering::Relaxed) => break,
-                Err(error) => results.push(Err(error.to_string())),
+                Err(error) => results.push(Err(plain_clean::plain(&error.to_string()))),
             }
             self.count.store(index + 1, Ordering::Relaxed);
         }
@@ -119,6 +119,7 @@ pub struct Job {
     reply: Receiver<Reply>,
     description: &'static str,
     writing: bool,
+    previewing: bool,
 }
 
 impl Job {
@@ -131,6 +132,7 @@ impl Job {
             Command::Save(_) => ("Saving clean copies", true),
             Command::Replace(_) => ("Replacing originals", true),
         };
+        let previewing = matches!(command, Command::Inspect(_));
         let (sender, reply) = mpsc::sync_channel(1);
         thread::spawn(move || {
             let result = runner.run(command).unwrap_or_else(Reply::Message);
@@ -144,11 +146,15 @@ impl Job {
             reply,
             description,
             writing,
+            previewing,
         }
     }
 
     pub fn writing(&self) -> bool {
         self.writing
+    }
+    pub fn wait_on_close(&self) -> bool {
+        self.writing || self.previewing
     }
     pub fn completed(&self) -> usize {
         self.state.count.load(Ordering::Relaxed)

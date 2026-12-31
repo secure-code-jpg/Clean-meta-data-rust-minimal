@@ -113,7 +113,9 @@ impl App {
                 self.results = Vec::new();
                 self.selected = 0;
                 self.preview = None;
-                self.inspect();
+                if !self.closing {
+                    self.inspect();
+                }
             }
             Reply::Finished(results, replaced) => {
                 let count = results.iter().filter(|r| r.is_ok()).count();
@@ -285,12 +287,6 @@ impl App {
                     ui.label(RichText::new("Remove embedded metadata").size(21.0).strong());
                     ui.label("Open files or scan a folder and its subfolders.");
                     ui.label(RichText::new("Images    ·    Audio    ·    Documents    ·    Archives").color(ui.visuals().hyperlink_color).strong());
-                    ui.small("JPEG, PNG, WebP, GIF, BMP, ICO, SVG, TGA, Netpbm");
-                    ui.small("FLAC, MP3, WAV, AIFF, AIFC, AU, Opus, Vorbis, MIDI");
-                    ui.small("Office, DOC, RTF, HTML, email, ICS, vCard, RSS");
-                    ui.small("ZIP, EPUB, MP4, ISO, Patch, Gzip, XZ, Zstd, TAR");
-                    ui.small("PDF, TIFF, HEIC, AVIF, JPEG XL, MOV, MKV, AAC, WOFF, SQLite");
-                    ui.small("RAW, PSD, AVI, SWF, MOBI, glTF, torrent");
                 });
                 return;
             }
@@ -356,14 +352,14 @@ impl eframe::App for App {
         self.poll();
         if ctx.input(|i| i.viewport().close_requested()) {
             if let Some(job) = &self.job {
-                if job.writing() {
+                if job.wait_on_close() {
                     job.cancel();
                     self.closing = true;
                     ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
                 }
             }
         }
-        if self.closing && !self.job.as_ref().is_some_and(Job::writing) {
+        if self.closing && self.job.is_none() {
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
         }
         self.header(ctx);
@@ -413,7 +409,7 @@ mod tests {
                 break reply;
             }
             assert!(Instant::now() < deadline);
-            std::thread::yield_now();
+            std::thread::sleep(Duration::from_millis(1));
         };
         let Reply::Opened(files, 0) = reply else {
             panic!("Expected both forwarded files");

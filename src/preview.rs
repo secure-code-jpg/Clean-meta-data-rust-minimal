@@ -47,9 +47,19 @@ fn restrict(input: &File, output: &File) -> io::Result<()> {
     use SeccompCmpOp::{Eq, MaskedEq};
     let mut rules = std::collections::BTreeMap::new();
     for syscall in [
-        SYS_brk, SYS_munmap, SYS_mremap, SYS_madvise, SYS_futex, SYS_getrandom,
-        SYS_clock_gettime, SYS_rt_sigreturn, SYS_rt_sigprocmask, SYS_sigaltstack,
-        SYS_close, SYS_exit, SYS_exit_group,
+        SYS_brk,
+        SYS_munmap,
+        SYS_mremap,
+        SYS_madvise,
+        SYS_futex,
+        SYS_getrandom,
+        SYS_clock_gettime,
+        SYS_rt_sigreturn,
+        SYS_rt_sigprocmask,
+        SYS_sigaltstack,
+        SYS_close,
+        SYS_exit,
+        SYS_exit_group,
     ] {
         rules.insert(syscall, vec![]);
     }
@@ -58,7 +68,10 @@ fn restrict(input: &File, output: &File) -> io::Result<()> {
     };
     let rule = |conditions| SeccompRule::new(conditions).map_err(io::Error::other);
     for (syscall, fd) in [(SYS_read, input), (SYS_lseek, input), (SYS_write, output)] {
-        rules.insert(syscall, vec![rule(vec![condition(0, Eq, fd.as_raw_fd() as u64)?])?]);
+        rules.insert(
+            syscall,
+            vec![rule(vec![condition(0, Eq, fd.as_raw_fd() as u64)?])?],
+        );
     }
     rules.insert(
         SYS_mmap,
@@ -71,7 +84,9 @@ fn restrict(input: &File, output: &File) -> io::Result<()> {
         rules,
         SeccompAction::Errno(EPERM as u32),
         SeccompAction::Allow,
-        std::env::consts::ARCH.try_into().map_err(io::Error::other)?,
+        std::env::consts::ARCH
+            .try_into()
+            .map_err(io::Error::other)?,
     )
     .map_err(io::Error::other)?
     .try_into()
@@ -95,7 +110,11 @@ pub fn worker() -> io::Result<()> {
     };
     // Each field is a single line. Buffer the short reply into one write.
     let mut data = Vec::new();
-    writeln!(data, "{}\n{}\n{}", report.format, report.blocks, report.truncated)?;
+    writeln!(
+        data,
+        "{}\n{}\n{}",
+        report.format, report.blocks, report.truncated
+    )?;
     for (name, value) in report.rows {
         writeln!(data, "{name}\n{value}")?;
     }
@@ -114,8 +133,17 @@ fn decode(bytes: &[u8]) -> io::Result<Preview> {
     }
     let mut lines = text.strip_suffix('\n').ok_or_else(invalid)?.split('\n');
     let format = plain(lines.next().ok_or_else(invalid)?);
-    let blocks = lines.next().and_then(|s| s.parse().ok()).ok_or_else(invalid)?;
-    let truncated = lines.next().and_then(|s| s.parse().ok()).ok_or_else(invalid)?;
+    if format.trim().is_empty() {
+        return Err(invalid());
+    }
+    let blocks = lines
+        .next()
+        .and_then(|s| s.parse().ok())
+        .ok_or_else(invalid)?;
+    let truncated = lines
+        .next()
+        .and_then(|s| s.parse().ok())
+        .ok_or_else(invalid)?;
     let mut rows = Vec::new();
     while let Some(key) = lines.next() {
         if rows.len() == 48 {
@@ -123,7 +151,12 @@ fn decode(bytes: &[u8]) -> io::Result<Preview> {
         }
         rows.push((plain(key), plain(lines.next().ok_or_else(invalid)?)));
     }
-    Ok(Preview { format, blocks, truncated, rows })
+    Ok(Preview {
+        format,
+        blocks,
+        truncated,
+        rows,
+    })
 }
 
 fn receive(mut stream: UnixStream, child: &mut Child, stop: &AtomicBool) -> io::Result<Preview> {
@@ -145,7 +178,16 @@ fn receive(mut stream: UnixStream, child: &mut Child, stop: &AtomicBool) -> io::
             },
             Ok(n) if bytes.len() + n <= MAX_REPLY => bytes.extend_from_slice(&buf[..n]),
             Ok(_) => return Err(invalid()),
-            Err(e) if matches!(e.kind(), io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut | io::ErrorKind::Interrupted) => (),
+            Err(e)
+                if matches!(
+                    e.kind(),
+                    io::ErrorKind::WouldBlock
+                        | io::ErrorKind::TimedOut
+                        | io::ErrorKind::Interrupted
+                ) =>
+            {
+                continue;
+            }
             Err(e) => return Err(e),
         }
     }
@@ -204,7 +246,10 @@ mod tests {
             std::process::exit(0);
         }
         let status = Command::new("/proc/self/exe")
-            .args(["--exact", "preview::tests::preview_filter_denies_open_and_socket_creation"])
+            .args([
+                "--exact",
+                "preview::tests::preview_filter_denies_open_and_socket_creation",
+            ])
             .env(CHILD, "yes")
             .status()
             .unwrap();

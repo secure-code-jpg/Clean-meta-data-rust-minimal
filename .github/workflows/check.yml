@@ -35,6 +35,8 @@ jobs:
             echo "Running $tree"
             (cd "$tree"; cargo test --locked --test measure -- --nocapture)
           done
+          cp scripts/latency.rs tests/latency.rs
+          cargo test --locked --test latency -- --nocapture
   flatpak:
     runs-on: ubuntu-24.04
     timeout-minutes: 35

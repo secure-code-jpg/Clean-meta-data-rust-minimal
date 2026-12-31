@@ -8,6 +8,14 @@ When you use **Open With**, Flatpak forwards selected local files via the Docume
 
 No drag-and-drop import, recent-file database, telemetry, shell-based cleaner, file content log or network permission. The desktop environment may independently keep recent selections. The application sees the fields it previews. Avoid sharing screenshots containing personal tags.
 
+## Preview isolation
+
+For a full sidebar preview the app starts another instance of the same executable via `/proc/self/exe`. It passes a read-only file descriptor and a private reply channel, clears the environment and launches no shell. The child sets limits and installs a [seccomp filter](https://docs.kernel.org/userspace-api/seccomp_filter.html) before inspecting the input. The filter allows reading and seeking on the specified input, writing to the reply channel, and a small set of memory and runtime calls. Opening paths, creating sockets and executing programs are outside the allowlist.
+
+The child gets up to 512 MiB of virtual address space and 10 seconds of CPU time. These are ceilings, not reservations. The parent cancels after 30 seconds of elapsed time or on user cancellation. It accepts at most 96 KiB of UTF-8 output, 48 rows and 240 characters per field. The UI displays text only. Setup failures, invalid responses and abnormal exits cause a preview error. There is no in-process fallback.
+
+This limits the impact of a defective preview parser. File signature checks during discovery and user-initiated cleaning run in the app process with its existing Flatpak grants. The worker is created only for a selected preview and exits afterwards. The app does not establish that a file is safe to open elsewhere.
+
 ## File safety
 
 - Use copies for valuable originals. New outputs use exclusive creation with mode 0600. Relative subdirectories are created with mode 0700. The filesystem and portal may impose additional restrictions.
@@ -18,9 +26,9 @@ No drag-and-drop import, recent-file database, telemetry, shell-based cleaner, f
 
 ## Resource limits
 
-A scan accepts at most 10,000 files and 4 MiB of stored path bytes. It counts up to 50,000 visited entries and descends at most 32 levels. Too many accepted files or path bytes aborts the new selection. Hidden descendants and deeper folders are skipped. A large collection can be split by subfolder.
+A scan accepts at most 10,000 files and 4 MiB of stored path bytes. It counts up to 50,000 visited entries, including skipped hidden entries, and descends at most 32 levels. Too many accepted files or path bytes aborts the new selection. Hidden descendants and deeper folders are skipped. A large collection can be split by subfolder.
 
-The app processes one file at a time with 64 KiB read and write buffers. Container filters cap segment or page counts where applicable. Metadata samples are at most 64 KiB per sampled block. The preview displays at most 48 rows and 240 characters per field. Compressed text is identified without inflating it. Preview limits do not limit the length of a targeted block removed from the file.
+The app processes one file at a time with 4–64 KiB read and write buffers. Container filters cap segment or page counts where applicable. Metadata samples are at most 64 KiB per sampled block. The preview displays at most 48 rows and 240 characters per field. Compressed text is identified without inflating it. Preview limits do not limit the length of a targeted block removed from the file.
 
 ## Reporting
 

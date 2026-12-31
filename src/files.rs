@@ -193,8 +193,8 @@ struct Scan<'a> {
 fn accepted(kind: &str, name: &OsStr) -> bool {
     let extensions: &[&str] = match kind {
         "Zip" => &[
-            "docx", "xlsx", "pptx", "odt", "ods", "odp", "odg", "odf", "odc", "odi", "odm",
-            "zip", "jar", "apk", "cbz", "cbr", "epub",
+            "docx", "xlsx", "pptx", "odt", "ods", "odp", "odg", "odf", "odc", "odi", "odm", "zip",
+            "jar", "apk", "cbz", "cbr", "epub",
         ],
         "OLE" => &["doc", "xls", "ppt", "dot", "xlt", "pot"],
         "TXT" => &["txt"],
@@ -244,7 +244,9 @@ impl Scan<'_> {
             self.skipped += 1;
             return Ok(());
         };
-        let format = formats::sniff(&mut Checked(&file, self.stop)).ok().flatten();
+        let format = formats::sniff(&mut Checked(&file, self.stop))
+            .ok()
+            .flatten();
         if !format.is_some_and(|format| accepted(format, name)) {
             self.skipped += 1;
             return Ok(());
@@ -318,8 +320,11 @@ pub fn discover(
         }
     }
     check(stop)?;
-    scan.items
-        .sort_unstable_by(|a, b| a.relative.cmp(&b.relative).then_with(|| a.path.cmp(&b.path)));
+    scan.items.sort_unstable_by(|a, b| {
+        a.relative
+            .cmp(&b.relative)
+            .then_with(|| a.path.cmp(&b.path))
+    });
     scan.items.dedup_by(|a, b| a.path == b.path);
     count.store(scan.items.len(), Ordering::Relaxed);
     Ok((scan.items, scan.skipped))

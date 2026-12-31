@@ -651,7 +651,10 @@ fn preview_worker_reads_tags_without_changing_the_original_and_rejects_stale_inp
     let stop = AtomicBool::new(false);
     let report = preview(&item, &stop).unwrap();
     assert_eq!(report.format, "PGM");
-    assert!(report.rows.iter().any(|(_, value)| value == "Sample camera"));
+    assert!(report
+        .rows
+        .iter()
+        .any(|(_, value)| value == "Sample camera"));
     assert_eq!(fs::read(&path).unwrap(), data);
     assert!(preview(&item, &AtomicBool::new(true)).is_err());
     fs::write(&path, b"P5\n1 1\n255\nY").unwrap();
@@ -680,6 +683,31 @@ fn mixed_selection_counts_unique_files_and_skips_special_entries() {
         false,
         &AtomicBool::new(false),
         &count,
-    ).unwrap();
-    assert_eq!((items.len(), skipped, count.load(Ordering::Relaxed)), (1, 3, 1));
+    )
+    .unwrap();
+    assert_eq!(
+        (items.len(), skipped, count.load(Ordering::Relaxed)),
+        (1, 3, 1)
+    );
+}
+
+#[test]
+fn isolated_previews_match_in_memory_reports() {
+    let temp = Temp::new();
+    let stop = AtomicBool::new(false);
+    for (name, data) in [
+        ("image.png", tagged_png()),
+        ("photo.jpg", fixture!("photo.jpg")),
+        ("track.flac", fixture!("track.flac")),
+        ("office.docx", package("DOCX", None)),
+    ] {
+        let path = temp.0.join(name);
+        fs::write(&path, &data).unwrap();
+        let expected = plain_clean::formats::inspect(&mut Cursor::new(&data)).unwrap();
+        let actual = preview(&pick(&path), &stop).unwrap();
+        assert_eq!(actual.format, expected.format);
+        assert_eq!(actual.blocks, expected.blocks);
+        assert_eq!(actual.rows, expected.rows);
+        assert_eq!(actual.truncated, expected.truncated);
+    }
 }
