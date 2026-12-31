@@ -202,8 +202,9 @@ impl Scan<'_> {
             self.skipped += 1;
             return Ok(());
         };
-        let mut prefix = [0; 12];
-        if file.read_exact(&mut prefix).is_err() || formats::detect(&prefix).is_none() {
+        let kind=formats::sniff(&mut file).ok().flatten();
+        let office_ext=relative.extension().and_then(OsStr::to_str).is_some_and(|ext|matches!(ext.to_ascii_lowercase().as_str(),"docx"|"xlsx"|"pptx"|"odt"|"ods"|"odp"));
+        if kind.is_none() || (kind==Some("Office")&&!office_ext) {
             self.skipped += 1;
             return Ok(());
         }

@@ -14,7 +14,7 @@ fn field<'a>(buf: &mut &'a [u8]) -> Option<&'a [u8]> {
     Some(value)
 }
 
-fn comments(mut buf: &[u8], info: &mut Report) -> Option<()> {
+pub(super) fn comments(mut buf: &[u8], info: &mut Report) -> Option<()> {
     info.text("Encoder", field(&mut buf)?);
     let count = number(&mut buf)?;
     for _ in 0..count {
