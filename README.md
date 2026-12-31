@@ -6,16 +6,17 @@ The only additional Flatpak permission is `--socket=wayland`. The desktop file p
 
 ## Install
 
-Open a successful [Linux checks run](https://github.com/secure-code-jpg/Clean-meta-data-rust-minimal/actions/workflows/check.yml) for `main`. Download the **plain-clean-Linux-x86_64** artifact while signed in to GitHub. Extract the ZIP and run these commands in the extracted directory.
+Download `plain-clean.flatpak` and `plain-clean.flatpak.sha256` from the [latest release](https://github.com/secure-code-jpg/Clean-meta-data-rust-minimal/releases/latest). Save them together and run `sha256sum -c plain-clean.flatpak.sha256` before installation.
+
+For a development build, open [Build Flatpak](https://github.com/secure-code-jpg/Clean-meta-data-rust-minimal/actions/workflows/check.yml) and select **Run workflow**. Leave **release_tag** blank. Extract the single `plain-clean.flatpak` file from the resulting ZIP. Maintainers can publish both release downloads by running the workflow on `main` with a new version tag such as `v2.0`.
 
 ```sh
-sha256sum --check SHA256SUMS
 flatpak install --user flathub org.freedesktop.Platform//25.08
 flatpak install --user --bundle ./plain-clean.flatpak
 flatpak run io.github.secure_code_jpg.plain-clean
 ```
 
-This assumes you have Flatpak, a configured Flathub remote, a Wayland session and a working XDG Desktop Portal file chooser. This is a development bundle from GitHub Actions. There is no published Flathub app. A checksum in the same archive detects accidental damage. Check the GitHub repository, run and revision before trusting a build.
+This assumes you have Flatpak, a configured Flathub remote, a Wayland session and a working XDG Desktop Portal file chooser. There is no published Flathub app. Check the GitHub repository, run and revision before trusting a build.
 
 ## Open from your file manager
 
