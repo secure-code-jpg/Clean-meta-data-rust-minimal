@@ -8,15 +8,19 @@ mod flac;
 mod gif;
 mod gzip;
 mod ico;
+mod iso;
 mod jpeg;
 mod markup;
 mod midi;
 mod mp3;
+mod mp4;
 mod netpbm;
 mod office;
 mod ogg;
+mod ole;
 mod png;
 mod rtf;
+mod sealed;
 mod tar;
 mod tga;
 mod webp;
@@ -164,10 +168,16 @@ pub fn sniff(r: &mut (impl Read + Seek)) -> io::Result<Option<&'static str>> {
         n += len;
     }
     if let Some(kind) = detect(&bytes[..n]) {
+        if kind == "MBOX" && markup::confirms_patch(r)? {
+            return Ok(Some("Patch"));
+        }
         return Ok(Some(kind));
     }
     if tga::matches(r)? {
         return Ok(Some("TGA"));
+    }
+    if iso::matches(r)? {
+        return Ok(Some("ISO"));
     }
     Ok(None)
 }
@@ -217,6 +227,14 @@ pub fn detect(bytes: &[u8]) -> Option<&'static str> {
         || bytes.len() >= 4 && bytes[1..4] == *b"\x2a\x4d\x18" && (0x50..0x60).contains(&bytes[0])
     {
         Some("Zstd")
+    } else if mp4::prefix(bytes) {
+        Some("MP4")
+    } else if ole::prefix(bytes) {
+        Some("OLE")
+    } else if sealed::kdbx(bytes) {
+        Some("KDBX")
+    } else if sealed::flatpak(bytes) {
+        Some("Flatpak")
     } else if bytes.len() >= 3 && bytes[0] == b'P' && bytes[2].is_ascii_whitespace() {
         match bytes[1] {
             b'1' | b'4' => Some("PBM"),
@@ -279,6 +297,20 @@ pub fn process<R: BufRead + Seek, W: Write + Seek>(
         "vCard" => markup::vcard(r, w, &mut info)?,
         "RSS" | "Atom" => markup::feed(r, w, &mut info)?,
         "Debian" => markup::debian(r, w, &mut info)?,
+        "MP4" => mp4::filter(r, w, &mut info)?,
+        "ISO" => iso::filter(r, w, &mut info)?,
+        "OLE" => ole::filter(r, w, &mut info)?,
+        "SHA256" => markup::sha256(r, w, &mut info)?,
+        "Patch" => markup::patch(r, w, &mut info)?,
+        "Shell" => markup::shell(r, w, &mut info)?,
+        "TXT" => markup::txt(r, w, &mut info)?,
+        "OBF" => markup::obf(r, w, &mut info)?,
+        "KDBX" => {
+            sealed::refuse("KeePass databases authenticate their header and cannot be rewritten.")?
+        }
+        "Flatpak" => {
+            sealed::refuse("Flatpak bundles are content-addressed and cannot be rewritten.")?
+        }
         _ => unreachable!(),
     }
     require(

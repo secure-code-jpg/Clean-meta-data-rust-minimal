@@ -236,7 +236,17 @@ impl Scan<'_> {
                     | "epub"
             )
         });
-        if kind.is_none() || (kind == Some("Zip") && !archive_ext) {
+        let ole_ext = ext
+            .as_deref()
+            .is_some_and(|ext| matches!(ext, "doc" | "xls" | "ppt" | "dot" | "xlt" | "pot"));
+        let text_only = kind == Some("TXT") && ext.as_deref() != Some("txt");
+        let flatpak_only = kind == Some("Flatpak") && ext.as_deref() != Some("flatpak");
+        if kind.is_none()
+            || (kind == Some("Zip") && !archive_ext)
+            || (kind == Some("OLE") && !ole_ext)
+            || text_only
+            || flatpak_only
+        {
             self.skipped += 1;
             return Ok(());
         }

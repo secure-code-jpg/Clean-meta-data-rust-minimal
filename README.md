@@ -32,7 +32,7 @@ Cancel stops pending work. Completed files stay saved. Select a failed row for d
 
 ## Coverage
 
-The app recognizes these 47 formats. Unsupported variants can appear in the list and will return an error when inspected or cleaned.
+The app recognizes these 59 formats. Unsupported variants can appear in the list and will return an error when inspected or cleaned.
 
 | Input | Removed | Preserved or declined |
 | --- | --- | --- |
@@ -69,6 +69,15 @@ The app recognizes these 47 formats. Unsupported variants can appear in the list
 | JAR, APK, CBZ | ZIP comments, extra fields and modification times | Does not edit manifests or `ComicInfo.xml`. A `.cbr` file that is a ZIP is cleaned the same way. RAR is declined. |
 | bzip2, xz | None. These streams have no filename or time field | The header is checked and the compressed bytes are copied. They are not decompressed. |
 | Zstd | Skippable frames | Compressed frames are copied without decompression. |
+| MP4 | `udta`, `meta` and XMP `uuid` boxes, plus creation and modification times | Boxes become `free` so sample offsets stay valid. HEIF and AVIF are declined. Samples are not decoded. |
+| ISO 9660 | Volume, publisher, preparer, application and file-id fields, and the four volume dates | Primary and Joliet descriptors only. File names, directory records and the Joliet escape bytes stay. |
+| DOC, XLS, PPT | Summary property streams and directory timestamps | The document stream is copied. Property streams keep their length. Other compound files are declined. |
+| SHA256 | `#` comment lines | Hash lines are copied unchanged. |
+| Patch | Format-patch sender, From, Date, Author, Message-ID, MIME, `Content-*` and `X-*` headers, plus file-header timestamps | Keeps the subject, commit message and diff body. |
+| Shell | Full-line author, copyright, maintainer, generated, `$Id`, `$Header` and “written by” comments | Keeps the shebang and the script. |
+| TXT | None | Printable text is copied. Folder scans accept `.txt` only. |
+| Open Board `.obf` | Non-empty `author_name`, `author_url`, `author_email` and `email` strings | Keeps the board name, buttons and labels. |
+| Flatpak, KDBX | None. These files are recognized and declined | Rewriting a bundle or a KeePass database would break its checksums. |
 
 **Office cleaning is limited to document properties.** Comments, tracked changes, author names in revisions, previews, hidden cells, macros outside recognized locations and embedded media can still expose information. Use copies and open the results before sharing. Signed, encrypted and macro-enabled documents are outside the supported subset.
 

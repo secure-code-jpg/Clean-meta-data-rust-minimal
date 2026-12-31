@@ -15,6 +15,10 @@ pub(super) fn text_kind(bytes: &[u8]) -> Option<&'static str> {
         Some("HTML")
     } else if let Some(kind) = looks_feed(body) {
         Some(kind)
+    } else if looks_sha256(body) {
+        Some("SHA256")
+    } else if looks_patch(body) {
+        Some("Patch")
     } else if looks_mbox(body) {
         Some("MBOX")
     } else if looks_begin(body, b"BEGIN:VCALENDAR") {
@@ -25,6 +29,12 @@ pub(super) fn text_kind(bytes: &[u8]) -> Option<&'static str> {
         Some("EML")
     } else if looks_debian(body) {
         Some("Debian")
+    } else if looks_shell(body) {
+        Some("Shell")
+    } else if looks_obf(body) {
+        Some("OBF")
+    } else if looks_txt(body) {
+        Some("TXT")
     } else {
         None
     }
@@ -603,8 +613,13 @@ fn looks_feed(bytes: &[u8]) -> Option<&'static str> {
     }
 }
 
+fn pgp_armor(bytes: &[u8]) -> bool {
+    let marker = b"-----BEGIN PGP";
+    bytes.windows(marker.len()).any(|part| part == marker)
+}
+
 fn looks_debian(bytes: &[u8]) -> bool {
-    if bytes.is_empty() || bytes.contains(&0) || bytes.windows(15).any(|w| w == b"-----BEGIN PGP") {
+    if bytes.is_empty() || bytes.contains(&0) || pgp_armor(bytes) {
         return false;
     }
     let line = first_line(bytes);
@@ -867,4 +882,491 @@ pub(super) fn feed(r: &mut impl BufRead, w: &mut impl Write, info: &mut Report) 
         }
         w.write_all(&tag)?;
     }
+}
+
+const GIT_DIFF: &[u8] = b"diff --\x20git";
+const TEXT_LIMIT: u64 = 32 * 1024 * 1024;
+const OBF_KEYS: [&[u8]; 4] = [b"author_name", b"author_url", b"author_email", b"email"];
+
+fn limit_text(r: &mut (impl Seek + Read), max: u64) -> io::Result<()> {
+    let size = r.seek(SeekFrom::End(0))?;
+    require((1..=max).contains(&size), "Text file is too large.")?;
+    r.rewind()?;
+    Ok(())
+}
+
+fn strip_ending(line: &[u8]) -> &[u8] {
+    let body = line.strip_suffix(b"\n").unwrap_or(line);
+    body.strip_suffix(b"\r").unwrap_or(body)
+}
+
+fn ending_of(line: &[u8]) -> &[u8] {
+    if line.ends_with(b"\r\n") {
+        b"\r\n"
+    } else if line.ends_with(b"\n") {
+        b"\n"
+    } else {
+        b""
+    }
+}
+
+fn trim_start(bytes: &[u8]) -> &[u8] {
+    let n = bytes
+        .iter()
+        .take_while(|b| matches!(b, b' ' | b'\t'))
+        .count();
+    &bytes[n..]
+}
+
+fn starts_word(text: &[u8], word: &[u8]) -> bool {
+    text.len() >= word.len()
+        && text[..word.len()].eq_ignore_ascii_case(word)
+        && text
+            .get(word.len())
+            .is_none_or(|b| !b.is_ascii_alphanumeric())
+}
+
+fn is_hex(b: u8) -> bool {
+    b.is_ascii_hexdigit()
+}
+
+fn hash_line(line: &[u8]) -> bool {
+    if let Some(rest) = line.strip_prefix(b"SHA256 (") {
+        let Some(at) = rest.windows(4).position(|w| w == b") = ") else {
+            return false;
+        };
+        let hex = &rest[at + 4..];
+        return hex.len() == 64 && hex.iter().copied().all(is_hex);
+    }
+    if line.len() == 64 && line.iter().copied().all(is_hex) {
+        return true;
+    }
+    if line.len() > 64 && line[..64].iter().copied().all(is_hex) {
+        let sep = line[64];
+        return matches!(sep, b' ' | b'\t' | b'*');
+    }
+    false
+}
+
+fn looks_sha256(bytes: &[u8]) -> bool {
+    if bytes.is_empty() || bytes.contains(&0) {
+        return false;
+    }
+    let mut saw = false;
+    let mut start = 0;
+    let partial_tail = bytes.len() >= 4096 && !bytes.ends_with(b"\n");
+    while start < bytes.len() {
+        let rel = bytes[start..]
+            .iter()
+            .position(|&b| b == b'\n')
+            .unwrap_or(bytes.len() - start);
+        let end = start + rel;
+        let has_nl = end < bytes.len();
+        if partial_tail && !has_nl {
+            break;
+        }
+        let line = if has_nl {
+            &bytes[start..=end]
+        } else {
+            &bytes[start..end]
+        };
+        start = if has_nl { end + 1 } else { bytes.len() };
+        let body = strip_ending(line);
+        if body.is_empty() || body.starts_with(b"#") {
+            continue;
+        }
+        if !hash_line(body) {
+            return false;
+        }
+        saw = true;
+    }
+    saw
+}
+
+fn looks_patch(bytes: &[u8]) -> bool {
+    if bytes.is_empty() || bytes.contains(&0) {
+        return false;
+    }
+    let head = first_line(bytes);
+    let classic = head.starts_with(b"diff ")
+        || head.starts_with(b"--- ")
+        || head.starts_with(b"*** ")
+        || head.starts_with(b"Index:");
+    let mailed = bytes.starts_with(b"From ");
+    if !classic && !mailed {
+        return false;
+    }
+    if mailed {
+        return bytes.windows(GIT_DIFF.len()).any(|w| w == GIT_DIFF);
+    }
+    bytes.windows(GIT_DIFF.len()).any(|w| w == GIT_DIFF)
+        || bytes.windows(3).any(|w| w == b"\n@@")
+        || bytes.windows(5).any(|w| w == b"\n+++ ")
+        || bytes.windows(5).any(|w| w == b"\n--- ")
+        || bytes.windows(5).any(|w| w == b"\n*** ")
+}
+
+pub(super) fn confirms_patch(r: &mut (impl Read + Seek)) -> io::Result<bool> {
+    r.rewind()?;
+    let mut buf = Vec::new();
+    let mut chunk = [0u8; 8192];
+    let mut seen = 0usize;
+    loop {
+        let n = r.read(&mut chunk)?;
+        if n == 0 || seen > 1024 * 1024 {
+            return Ok(false);
+        }
+        if chunk[..n].contains(&0) {
+            return Ok(false);
+        }
+        buf.extend_from_slice(&chunk[..n]);
+        if buf.windows(GIT_DIFF.len()).any(|part| part == GIT_DIFF) {
+            return Ok(true);
+        }
+        if buf.len() > 10 {
+            let drop_n = buf.len() - 10;
+            buf.drain(..drop_n);
+        }
+        seen += n;
+    }
+}
+
+fn looks_shell(bytes: &[u8]) -> bool {
+    if bytes.contains(&0) {
+        return false;
+    }
+    let line = first_line(bytes);
+    line.starts_with(b"#!")
+        && [b"bash".as_slice(), b"dash", b"ksh", b"zsh", b"sh"]
+            .into_iter()
+            .any(|name| token_in(line, name))
+}
+
+fn token_in(line: &[u8], name: &[u8]) -> bool {
+    line.windows(name.len()).enumerate().any(|(i, word)| {
+        word.eq_ignore_ascii_case(name)
+            && line
+                .get(i + name.len())
+                .is_none_or(|b| !b.is_ascii_alphanumeric())
+            && (i == 0 || !line[i - 1].is_ascii_alphanumeric())
+    })
+}
+
+fn looks_obf(bytes: &[u8]) -> bool {
+    if bytes.contains(&0) {
+        return false;
+    }
+    let body = bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(bytes);
+    let body = trim_ascii(body);
+    body.starts_with(b"{") && body.windows(11).any(|w| w == b"open-board-")
+}
+
+fn looks_txt(bytes: &[u8]) -> bool {
+    if bytes.len() < 6 || bytes.contains(&0) || pgp_armor(bytes) {
+        return false;
+    }
+    let sample = &bytes[..bytes.len().min(4096)];
+    let text = match std::str::from_utf8(sample) {
+        Ok(text) => text,
+        Err(err) if err.error_len().is_none() => {
+            let Ok(text) = std::str::from_utf8(&sample[..err.valid_up_to()]) else {
+                return false;
+            };
+            text
+        }
+        Err(_) => return false,
+    };
+    if text.len() < 6 {
+        return false;
+    }
+    let total = text.chars().count();
+    let ok = text
+        .chars()
+        .filter(|ch| !ch.is_control() || matches!(*ch, '\n' | '\r' | '\t'))
+        .count();
+    total > 0 && ok * 10 >= total * 9
+}
+
+pub(super) fn sha256(
+    r: &mut (impl BufRead + Seek),
+    w: &mut impl Write,
+    info: &mut Report,
+) -> io::Result<()> {
+    limit_text(r, TEXT_LIMIT)?;
+    info.format = "SHA256";
+    let mut src = Ahead::new(r);
+    let mut saw = false;
+    while let Some(line) = read_line(&mut src)? {
+        let body = strip_ending(&line);
+        if body.is_empty() {
+            w.write_all(&line)?;
+            continue;
+        }
+        if body.starts_with(b"#") {
+            info.block("SHA256 comment", line.len());
+            info.text("Comment", body);
+            continue;
+        }
+        require(hash_line(body), "Unsupported checksum line.")?;
+        saw = true;
+        w.write_all(&line)?;
+    }
+    require(saw, "No SHA256 checksums.")?;
+    Ok(())
+}
+
+fn mail_separator(body: &[u8]) -> bool {
+    let Some(rest) = body.strip_prefix(b"From ") else {
+        return false;
+    };
+    let sha = rest.split(|&b| b == b' ').next().unwrap_or(rest);
+    sha.len() >= 8 && sha.iter().copied().all(is_hex)
+}
+
+fn header_label(body: &[u8]) -> Option<String> {
+    let end = body.iter().position(|&b| b == b':')?;
+    if end == 0
+        || !body[..end]
+            .iter()
+            .all(|b| b.is_ascii_alphanumeric() || *b == b'-')
+    {
+        return None;
+    }
+    String::from_utf8(body[..end].to_ascii_lowercase()).ok()
+}
+
+fn patch_identity(name: &str) -> bool {
+    matches!(name, "from" | "date" | "author" | "message-id")
+        || name.starts_with("mime")
+        || name.starts_with("content-")
+        || name.starts_with("x-")
+}
+
+fn timestamp_line(line: &[u8], next_plus: bool, prev_minus: bool) -> Option<Vec<u8>> {
+    let body = strip_ending(line);
+    let minus = body.starts_with(b"--- ");
+    let plus = body.starts_with(b"+++ ");
+    let star = body.starts_with(b"*** ");
+    if !minus && !plus && !star {
+        return None;
+    }
+    let header = (minus && next_plus) || (plus && prev_minus) || star;
+    let tab = body.iter().position(|&b| b == b'\t')?;
+    if !header {
+        return None;
+    }
+    let mut out = body[..tab].to_vec();
+    out.extend_from_slice(ending_of(line));
+    Some(out)
+}
+
+pub(super) fn patch(
+    r: &mut (impl BufRead + Seek),
+    w: &mut impl Write,
+    info: &mut Report,
+) -> io::Result<()> {
+    limit_text(r, TEXT_LIMIT)?;
+    info.format = "Patch";
+    let mut src = Ahead::new(r);
+    let mut in_header = false;
+    let mut drop_fold = false;
+    let mut prev_minus = false;
+    let mut current = read_line(&mut src)?.ok_or_else(|| invalid("Empty patch."))?;
+    loop {
+        let next = read_line(&mut src)?;
+        let next_plus = next
+            .as_deref()
+            .is_some_and(|line| strip_ending(line).starts_with(b"+++ "));
+        let body = strip_ending(&current);
+        if mail_separator(body) {
+            info.block("Patch sender", current.len());
+            info.text("Sender", body);
+            in_header = true;
+            drop_fold = false;
+        } else if in_header && (body.starts_with(b" ") || body.starts_with(b"\t")) && drop_fold {
+            info.block("Patch header", current.len());
+        } else if in_header && body.is_empty() {
+            in_header = false;
+            drop_fold = false;
+            w.write_all(&current)?;
+        } else if in_header {
+            if let Some(name) = header_label(body).filter(|name| patch_identity(name)) {
+                info.block("Patch header", current.len());
+                info.text(&name, body);
+                drop_fold = true;
+            } else {
+                drop_fold = false;
+                w.write_all(&current)?;
+            }
+        } else if let Some(cleaned) = timestamp_line(&current, next_plus, prev_minus) {
+            info.block("Patch time", current.len() - cleaned.len());
+            w.write_all(&cleaned)?;
+        } else {
+            w.write_all(&current)?;
+        }
+        prev_minus = body.starts_with(b"--- ");
+        match next {
+            Some(line) => current = line,
+            None => break,
+        }
+    }
+    Ok(())
+}
+
+fn shell_note(text: &[u8]) -> bool {
+    [
+        b"author".as_slice(),
+        b"copyright",
+        b"maintainer",
+        b"generated",
+        b"written by",
+        b"$id",
+        b"$header",
+    ]
+    .into_iter()
+    .any(|word| starts_word(text, word))
+}
+
+fn comment_body(line: &[u8]) -> Option<&[u8]> {
+    let trimmed = trim_start(strip_ending(line));
+    let rest = trimmed.strip_prefix(b"#")?;
+    if rest.starts_with(b"!") {
+        return None;
+    }
+    Some(trim_start(rest))
+}
+
+pub(super) fn shell(
+    r: &mut (impl BufRead + Seek),
+    w: &mut impl Write,
+    info: &mut Report,
+) -> io::Result<()> {
+    limit_text(r, TEXT_LIMIT)?;
+    info.format = "Shell";
+    let mut src = Ahead::new(r);
+    let mut first = true;
+    while let Some(line) = read_line(&mut src)? {
+        if first {
+            first = false;
+            require(
+                strip_ending(&line).starts_with(b"#!"),
+                "Unsupported shell script.",
+            )?;
+            w.write_all(&line)?;
+            continue;
+        }
+        if let Some(note) = comment_body(&line) {
+            if shell_note(note) {
+                info.block("Shell comment", line.len());
+                info.text("Comment", note);
+                continue;
+            }
+        }
+        w.write_all(&line)?;
+    }
+    Ok(())
+}
+
+pub(super) fn txt(
+    r: &mut (impl BufRead + Seek),
+    w: &mut impl Write,
+    info: &mut Report,
+) -> io::Result<()> {
+    limit_text(r, TEXT_LIMIT)?;
+    info.format = "TXT";
+    io::copy(r, w)?;
+    Ok(())
+}
+
+fn json_string(input: &[u8], start: usize) -> Option<(&[u8], usize)> {
+    if input.get(start) != Some(&b'"') {
+        return None;
+    }
+    let mut i = start + 1;
+    let begin = i;
+    let mut escape = false;
+    while i < input.len() {
+        let byte = input[i];
+        if escape {
+            escape = false;
+        } else if byte == b'\\' {
+            escape = true;
+        } else if byte == b'"' {
+            return Some((&input[begin..i], i + 1));
+        } else if byte < 0x20 {
+            return None;
+        }
+        i += 1;
+    }
+    None
+}
+
+fn skip_ws(input: &[u8], mut i: usize) -> usize {
+    while matches!(input.get(i), Some(b' ' | b'\t' | b'\n' | b'\r')) {
+        i += 1;
+    }
+    i
+}
+
+fn blank_obf(input: &[u8], info: &mut Report) -> Vec<u8> {
+    let mut out = Vec::with_capacity(input.len());
+    let mut i = 0;
+    let mut in_string = false;
+    let mut escape = false;
+    while i < input.len() {
+        let byte = input[i];
+        if in_string {
+            out.push(byte);
+            if escape {
+                escape = false;
+            } else if byte == b'\\' {
+                escape = true;
+            } else if byte == b'"' {
+                in_string = false;
+            }
+            i += 1;
+            continue;
+        }
+        if byte == b'"' {
+            if let Some((key, after_key)) = json_string(input, i) {
+                let colon = skip_ws(input, after_key);
+                if input.get(colon) == Some(&b':') && !key.contains(&b'\\') {
+                    let value_at = skip_ws(input, colon + 1);
+                    if let Some((value, after_value)) = json_string(input, value_at) {
+                        if !value.is_empty() && OBF_KEYS.contains(&key) {
+                            out.extend_from_slice(&input[i..value_at]);
+                            out.extend_from_slice(b"\"\"");
+                            info.block("OBF author", value.len());
+                            info.text("Author", value);
+                            i = after_value;
+                            continue;
+                        }
+                    }
+                }
+            }
+            in_string = true;
+        }
+        out.push(byte);
+        i += 1;
+    }
+    out
+}
+
+pub(super) fn obf(
+    r: &mut (impl BufRead + Seek),
+    w: &mut impl Write,
+    info: &mut Report,
+) -> io::Result<()> {
+    let size = r.seek(SeekFrom::End(0))?;
+    require(
+        (2..=8 * 1024 * 1024).contains(&size),
+        "Unsupported board size.",
+    )?;
+    r.rewind()?;
+    let mut data = Vec::new();
+    io::copy(r, &mut data)?;
+    require(looks_obf(&data), "Unsupported board.")?;
+    info.format = "OBF";
+    w.write_all(&blank_obf(&data, info))?;
+    Ok(())
 }

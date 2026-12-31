@@ -279,8 +279,8 @@ impl App {
                     ui.label(RichText::new("Images    ·    Audio    ·    Documents    ·    Archives").color(ui.visuals().hyperlink_color).strong());
                     ui.small("JPEG, PNG, WebP, GIF, BMP, ICO, SVG, TGA, Netpbm");
                     ui.small("FLAC, MP3, WAV, AIFF, AIFC, AU, Opus, Vorbis, MIDI");
-                    ui.small("Office, EPUB, RTF, HTML, email, ICS, vCard, RSS");
-                    ui.small("ZIP, JAR, APK, CBZ, Gzip, BZ2, XZ, Zstd, TAR");
+                    ui.small("Office, DOC, RTF, HTML, email, ICS, vCard, RSS");
+                    ui.small("ZIP, EPUB, MP4, ISO, Patch, Gzip, XZ, Zstd, TAR");
                 });
                 return;
             }
