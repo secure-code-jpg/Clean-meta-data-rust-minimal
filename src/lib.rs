@@ -7,6 +7,7 @@ compile_error!("plain-clean requires Linux.");
 pub mod files;
 pub mod formats;
 pub mod portal;
+pub mod preview;
 
 /// Keep each untrusted field on one line and neutralize directional overrides.
 pub fn plain(value: &str) -> String {

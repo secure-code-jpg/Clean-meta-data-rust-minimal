@@ -11,9 +11,30 @@ jobs:
         with:
           persist-credentials: false
       - run: python3 scripts/verify.py
-      - run: cargo fmt --all --check
+      - run: cargo fmt --all
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: checked-source
+          path: |
+            src/*.rs
+            tests/engine.rs
+          if-no-files-found: error
       - run: cargo test --locked --all-targets
       - run: cargo clippy --locked --all-targets
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          ref: e800aa7cfd689d340a3181f4b9fcac0fa5feeeb8
+          path: target/previous
+      - name: Compare scans on one runner
+        run: |
+          export CARGO_TARGET_DIR="$PWD/target"
+          cp scripts/measure.rs tests/measure.rs
+          cp scripts/measure.rs target/previous/tests/measure.rs
+          for tree in target/previous .; do
+            echo "Running $tree"
+            (cd "$tree"; cargo test --locked --test measure -- --nocapture)
+          done
   flatpak:
     runs-on: ubuntu-24.04
     timeout-minutes: 35

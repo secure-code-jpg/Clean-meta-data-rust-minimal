@@ -7,6 +7,10 @@ mod commands;
 use eframe::egui;
 
 fn main() -> eframe::Result {
+    // Flatpak forwards absolute paths. This internal mode takes no path argument.
+    if std::env::args_os().nth(1).as_deref() == Some(plain_clean::preview::WORKER.as_ref()) {
+        std::process::exit(if plain_clean::preview::worker().is_ok() { 0 } else { 1 });
+    }
     if !std::path::Path::new("/.flatpak-info").is_file()
         || (std::env::var_os("WAYLAND_DISPLAY").is_none()
             && std::env::var_os("WAYLAND_SOCKET").is_none())

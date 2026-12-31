@@ -228,6 +228,10 @@ impl Drop for Temp {
         fs::remove_dir_all(&self.0).unwrap();
     }
 }
+fn preview(item: &Item, stop: &AtomicBool) -> std::io::Result<plain_clean::preview::Preview> {
+    files::preview(item, stop, Path::new(env!("CARGO_BIN_EXE_plain-clean")))
+}
+
 fn pick(path: &Path) -> Item {
     files::discover(
         vec![path.to_owned()],
@@ -281,12 +285,14 @@ fn replace_refreshes_metadata_and_respects_cancellation_and_hard_links() {
     let stop = AtomicBool::new(true);
     assert!(files::clean(&item, &Target::Replace, &stop).is_err());
     stop.store(false, Ordering::Relaxed);
-    assert_eq!(files::preview(&item, &stop).unwrap().blocks, 1);
-    let new = files::clean(&item, &Target::Replace, &stop)
+    assert_eq!(preview(&item, &stop).unwrap().blocks, 1);
+    let mut new = item.clone();
+    let stamp = files::clean(&item, &Target::Replace, &stop)
         .unwrap()
         .updated
         .unwrap();
-    assert_eq!(files::preview(&new, &stop).unwrap().blocks, 0);
+    new.refresh(stamp);
+    assert_eq!(preview(&new, &stop).unwrap().blocks, 0);
     assert_eq!(fs::read(&path).unwrap(), fixture!("image.png"));
     assert_eq!(
         fs::metadata(&path).unwrap().permissions().mode() & 0o777,
@@ -630,7 +636,50 @@ fn discover_short_pbm_without_a_filename_extension() {
     let temp = Temp::new();
     let file = temp.0.join("small");
     fs::write(&file, b"P4\n8 1\n#").unwrap();
-    let report = files::preview(&pick(&file), &AtomicBool::new(false)).unwrap();
+    let report = preview(&pick(&file), &AtomicBool::new(false)).unwrap();
     assert_eq!(report.format, "PBM");
     assert_eq!(report.blocks, 0);
+}
+
+#[test]
+fn preview_worker_reads_tags_without_changing_the_original_and_rejects_stale_input() {
+    let temp = Temp::new();
+    let path = temp.0.join("photo #1.pgm");
+    let data = b"P5\n#Sample camera\n1 1\n255\nX";
+    fs::write(&path, data).unwrap();
+    let item = pick(&path);
+    let stop = AtomicBool::new(false);
+    let report = preview(&item, &stop).unwrap();
+    assert_eq!(report.format, "PGM");
+    assert!(report.rows.iter().any(|(_, value)| value == "Sample camera"));
+    assert_eq!(fs::read(&path).unwrap(), data);
+    assert!(preview(&item, &AtomicBool::new(true)).is_err());
+    fs::write(&path, b"P5\n1 1\n255\nY").unwrap();
+    assert!(preview(&item, &stop).is_err());
+    let current = pick(&path);
+    let result = files::clean(&current, &Target::Replace, &stop).unwrap();
+    assert!(result.updated.is_none());
+    assert_eq!(fs::read_dir(&temp.0).unwrap().count(), 1);
+    assert_eq!(preview(&current, &stop).unwrap().blocks, 0);
+}
+
+#[test]
+fn mixed_selection_counts_unique_files_and_skips_special_entries() {
+    let temp = Temp::new();
+    let good = temp.0.join("sample.TXT");
+    let other = temp.0.join("sample.bin");
+    let link = temp.0.join("link");
+    let socket = temp.0.join("socket");
+    let _listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
+    fs::write(&good, b"plain text\n").unwrap();
+    fs::write(&other, b"plain text\n").unwrap();
+    symlink(&good, &link).unwrap();
+    let count = AtomicUsize::new(0);
+    let (items, skipped) = files::discover(
+        vec![good.clone(), other, good, link, socket],
+        false,
+        &AtomicBool::new(false),
+        &count,
+    ).unwrap();
+    assert_eq!((items.len(), skipped, count.load(Ordering::Relaxed)), (1, 3, 1));
 }

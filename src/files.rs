@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Operate relative to directory descriptors, even when another process moves a path.
-use crate::{formats, plain};
-use rustix::fs::{self, AtFlags, Mode, OFlags};
+use crate::{formats, plain, preview};
+use rustix::fs::{self, AtFlags, FileType, Mode, OFlags};
 use std::ffi::{OsStr, OsString};
 use std::fs::{File, Metadata};
 use std::io::{self, BufReader, BufWriter, Read, Seek, SeekFrom, Write};
@@ -16,7 +16,7 @@ const MAX_NAME_BYTES: usize = 4 * 1024 * 1024;
 const BUFFER: usize = 64 * 1024;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
-struct Stamp {
+pub struct Stamp {
     device: u64,
     inode: u64,
     len: u64,
@@ -50,6 +50,9 @@ impl Item {
     pub fn size(&self) -> u64 {
         self.stamp.len
     }
+    pub fn refresh(&mut self, stamp: Stamp) {
+        self.stamp = stamp;
+    }
     pub fn suggested_name(&self) -> String {
         clean_name(&self.relative, 0).to_string_lossy().into_owned()
     }
@@ -62,7 +65,7 @@ pub enum Target {
 }
 
 pub struct Saved {
-    pub updated: Option<Item>,
+    pub updated: Option<Stamp>,
     pub note: String,
 }
 
@@ -152,8 +155,14 @@ fn details(dir: &File, name: &OsStr) -> io::Result<Metadata> {
     File::from(fd).metadata()
 }
 
-fn read_file(dir: &File, name: &OsStr) -> io::Result<File> {
-    if !details(dir, name)?.is_file() {
+fn kind_at(dir: &File, name: &OsStr) -> io::Result<FileType> {
+    let stat = fs::statat(dir, name, AtFlags::SYMLINK_NOFOLLOW)?;
+    Ok(FileType::from_raw_mode(stat.st_mode))
+}
+
+// Only open regular files. Recheck the actual descriptor after the name lookup.
+fn read_file(dir: &File, name: &OsStr, kind: FileType) -> io::Result<(File, Metadata)> {
+    if kind != FileType::RegularFile {
         return Err(invalid());
     }
     let fd = fs::openat(
@@ -163,10 +172,11 @@ fn read_file(dir: &File, name: &OsStr) -> io::Result<File> {
         Mode::empty(),
     )?;
     let file = File::from(fd);
-    if !file.metadata()?.is_file() {
+    let meta = file.metadata()?;
+    if !meta.is_file() {
         return Err(invalid());
     }
-    Ok(file)
+    Ok((file, meta))
 }
 
 struct Scan<'a> {
@@ -178,16 +188,27 @@ struct Scan<'a> {
     count: &'a AtomicUsize,
 }
 
+// Most signatures are sufficient on their own. Avoid allocating a lowercase
+// extension for every entry in a folder.
+fn accepted(kind: &str, name: &OsStr) -> bool {
+    let extensions: &[&str] = match kind {
+        "Zip" => &[
+            "docx", "xlsx", "pptx", "odt", "ods", "odp", "odg", "odf", "odc", "odi", "odm",
+            "zip", "jar", "apk", "cbz", "cbr", "epub",
+        ],
+        "OLE" => &["doc", "xls", "ppt", "dot", "xlt", "pot"],
+        "TXT" => &["txt"],
+        "Flatpak" => &["flatpak"],
+        _ => return true,
+    };
+    Path::new(name)
+        .extension()
+        .and_then(OsStr::to_str)
+        .is_some_and(|ext| extensions.iter().any(|x| ext.eq_ignore_ascii_case(x)))
+}
+
 impl Scan<'_> {
-    fn visit(
-        &mut self,
-        dir: &File,
-        name: &OsStr,
-        path: PathBuf,
-        relative: PathBuf,
-        depth: usize,
-        recurse: bool,
-    ) -> io::Result<()> {
+    fn count_visit(&mut self) -> io::Result<()> {
         check(self.stop)?;
         self.visits += 1;
         if self.visits > MAX_VISITS {
@@ -195,66 +216,41 @@ impl Scan<'_> {
                 "Folder too large. Choose a smaller subfolder.",
             ));
         }
-        let Ok(meta) = details(dir, name) else {
+        Ok(())
+    }
+
+    fn visit(
+        &mut self,
+        dir: &File,
+        name: &OsStr,
+        root: &Path,
+        base: &Path,
+        depth: Option<usize>,
+    ) -> io::Result<()> {
+        let Ok(kind) = kind_at(dir, name) else {
             self.skipped += 1;
             return Ok(());
         };
-        if meta.is_dir() && recurse && depth < MAX_DEPTH {
-            let Ok(sub) = fs::openat(dir, name, dir_flags(), Mode::empty()) else {
-                self.skipped += 1;
-                return Ok(());
-            };
-            return self.walk(&sub.into(), &path, &relative, depth + 1);
-        }
-        if !meta.is_file() {
+        if let (FileType::Directory, Some(level)) = (kind, depth) {
+            if level < MAX_DEPTH {
+                if let Ok(sub) = fs::openat(dir, name, dir_flags(), Mode::empty()) {
+                    return self.walk(&sub.into(), &root.join(name), &base.join(name), level + 1);
+                }
+            }
             self.skipped += 1;
             return Ok(());
         }
-        let Ok(mut file) = read_file(dir, name) else {
+        let Ok((file, meta)) = read_file(dir, name, kind) else {
             self.skipped += 1;
             return Ok(());
         };
-        let kind = formats::sniff(&mut file).ok().flatten();
-        let ext = relative
-            .extension()
-            .and_then(OsStr::to_str)
-            .map(|ext| ext.to_ascii_lowercase());
-        let archive_ext = ext.as_deref().is_some_and(|ext| {
-            matches!(
-                ext,
-                "docx"
-                    | "xlsx"
-                    | "pptx"
-                    | "odt"
-                    | "ods"
-                    | "odp"
-                    | "odg"
-                    | "odf"
-                    | "odc"
-                    | "odi"
-                    | "odm"
-                    | "zip"
-                    | "jar"
-                    | "apk"
-                    | "cbz"
-                    | "cbr"
-                    | "epub"
-            )
-        });
-        let ole_ext = ext
-            .as_deref()
-            .is_some_and(|ext| matches!(ext, "doc" | "xls" | "ppt" | "dot" | "xlt" | "pot"));
-        let text_only = kind == Some("TXT") && ext.as_deref() != Some("txt");
-        let flatpak_only = kind == Some("Flatpak") && ext.as_deref() != Some("flatpak");
-        if kind.is_none()
-            || (kind == Some("Zip") && !archive_ext)
-            || (kind == Some("OLE") && !ole_ext)
-            || text_only
-            || flatpak_only
-        {
+        let format = formats::sniff(&mut Checked(&file, self.stop)).ok().flatten();
+        if !format.is_some_and(|format| accepted(format, name)) {
             self.skipped += 1;
             return Ok(());
         }
+        let path = root.join(name);
+        let relative = base.join(name);
         self.bytes += path.as_os_str().len() + relative.as_os_str().len();
         if self.items.len() >= MAX_FILES || self.bytes > MAX_NAME_BYTES {
             return Err(io::Error::other(
@@ -264,7 +260,7 @@ impl Scan<'_> {
         self.items.push(Item {
             path,
             relative,
-            stamp: Stamp::from(&file.metadata()?),
+            stamp: Stamp::from(&meta),
         });
         self.count.store(self.items.len(), Ordering::Relaxed);
         Ok(())
@@ -286,11 +282,12 @@ impl Scan<'_> {
             if name == "." || name == ".." {
                 continue;
             }
+            self.count_visit()?;
             if name.as_bytes().starts_with(b".") {
                 self.skipped += 1;
                 continue;
             }
-            self.visit(dir, name, root.join(name), base.join(name), depth, true)?;
+            self.visit(dir, name, root, base, Some(depth))?;
         }
         Ok(())
     }
@@ -311,23 +308,20 @@ pub fn discover(
         count,
     };
     for path in paths {
+        check(stop)?;
         if folder {
             scan.walk(&directory(&path)?, &path, Path::new(""), 0)?;
         } else {
             let (parent, name) = parts(&path)?;
-            scan.visit(
-                &directory(parent)?,
-                name,
-                path.clone(),
-                name.into(),
-                0,
-                false,
-            )?;
+            scan.count_visit()?;
+            scan.visit(&directory(parent)?, name, parent, Path::new(""), None)?;
         }
     }
+    check(stop)?;
     scan.items
-        .sort_unstable_by(|a, b| a.relative.cmp(&b.relative).then(a.path.cmp(&b.path)));
+        .sort_unstable_by(|a, b| a.relative.cmp(&b.relative).then_with(|| a.path.cmp(&b.path)));
     scan.items.dedup_by(|a, b| a.path == b.path);
+    count.store(scan.items.len(), Ordering::Relaxed);
     Ok((scan.items, scan.skipped))
 }
 
@@ -349,16 +343,19 @@ impl Read for Checked<'_> {
 }
 impl Seek for Checked<'_> {
     fn seek(&mut self, pos: SeekFrom) -> io::Result<u64> {
+        check(self.1)?;
         self.0.seek(pos)
     }
 }
 
-pub fn preview(item: &Item, stop: &AtomicBool) -> io::Result<formats::Report> {
+pub fn preview(item: &Item, stop: &AtomicBool, worker: &Path) -> io::Result<preview::Preview> {
+    check(stop)?;
     let (parent, name) = parts(&item.path)?;
-    let file = read_file(&directory(parent)?, name)?;
-    unchanged(item, &file.metadata()?)?;
-    let mut input = BufReader::with_capacity(BUFFER, Checked(&file, stop));
-    let report = formats::inspect(&mut input)?;
+    let dir = directory(parent)?;
+    let (file, meta) = read_file(&dir, name, kind_at(&dir, name)?)?;
+    unchanged(item, &meta)?;
+    let report = preview::read(worker, &file, stop)?;
+    check(stop)?;
     unchanged(item, &file.metadata()?)?;
     Ok(report)
 }
@@ -430,8 +427,7 @@ pub fn clean(item: &Item, target: &Target, stop: &AtomicBool) -> io::Result<Save
     check(stop)?;
     let (parent, name) = parts(&item.path)?;
     let dir = directory(parent)?;
-    let source = read_file(&dir, name)?;
-    let meta = source.metadata()?;
+    let (source, meta) = read_file(&dir, name, kind_at(&dir, name)?)?;
     unchanged(item, &meta)?;
     let replacing = matches!(target, Target::Replace);
     if replacing && (meta.nlink() != 1 || meta.permissions().readonly()) {
@@ -440,9 +436,21 @@ pub fn clean(item: &Item, target: &Target, stop: &AtomicBool) -> io::Result<Save
         ));
     }
     let mut output = destination(item, target, &dir)?;
-    let mut reader = BufReader::with_capacity(BUFFER, Checked(&source, stop));
-    let mut writer = BufWriter::with_capacity(BUFFER, &output.file);
+    let buffer = item.size().clamp(4096, BUFFER as u64) as usize;
+    let mut reader = BufReader::with_capacity(buffer, Checked(&source, stop));
+    let mut writer = BufWriter::with_capacity(buffer, &output.file);
     let report = formats::process(&mut reader, &mut writer, false)?;
+    check(stop)?;
+    if replacing && report.blocks == 0 {
+        // No commit. Discard the buffered tail and skip syncing the disposable file.
+        let _ = writer.into_parts();
+        unchanged(item, &source.metadata()?)?;
+        unchanged(item, &details(&dir, name)?)?;
+        return Ok(Saved {
+            updated: None,
+            note: "Already clean. Original unchanged.".into(),
+        });
+    }
     writer.flush()?;
     drop(writer);
     output.file.sync_all()?;
@@ -453,19 +461,10 @@ pub fn clean(item: &Item, target: &Target, stop: &AtomicBool) -> io::Result<Save
     unchanged(item, &source.metadata()?)?;
     unchanged(item, &details(&dir, name)?)?;
     if replacing {
-        if report.blocks == 0 {
-            return Ok(Saved {
-                updated: None,
-                note: "Already clean. Original unchanged.".into(),
-            });
-        }
         // Never truncate the source. A denied rename leaves the original in place.
         fs::renameat(&output.dir, output.name.as_os_str(), &dir, name)?;
         output.committed = true;
-        let updated = Item {
-            stamp: Stamp::from(&details(&dir, name)?),
-            ..item.clone()
-        };
+        let updated = Stamp::from(&details(&dir, name)?);
         Ok(Saved {
             updated: Some(updated),
             note: format!("Replaced. Removed {} blocks.", report.blocks),

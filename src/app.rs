@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 use crate::commands::{Command, Job, Reply};
 use eframe::egui::{self, Color32, Frame, RichText, Stroke, Ui};
-use plain_clean::{files::Item, formats::Report};
+use plain_clean::{files::Item, preview::Preview};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -48,10 +48,11 @@ fn logo(ui: &mut Ui, size: f32) {
 }
 
 pub struct App {
+    ctx: egui::Context,
     files: Arc<Vec<Item>>,
     results: Vec<Result<String, String>>,
     selected: usize,
-    preview: Option<Result<Report, String>>,
+    preview: Option<Result<Preview, String>>,
     message: String,
     job: Option<Job>,
     checked: Instant,
@@ -69,6 +70,7 @@ impl App {
             style.spacing.button_padding = egui::vec2(13.0, 6.0);
         });
         let mut app = Self {
+            ctx: ctx.clone(),
             files: Arc::default(),
             results: Vec::new(),
             selected: 0,
@@ -90,7 +92,7 @@ impl App {
         if self.job.is_none() {
             self.progress = 0;
             self.checked = Instant::now();
-            self.job = Some(Job::start(command));
+            self.job = Some(Job::start(command, self.ctx.clone()));
         }
     }
 
@@ -108,7 +110,7 @@ impl App {
             Reply::Opened(files, skipped) => {
                 self.message = format!("{} files ready  ·  {skipped} skipped", files.len());
                 self.files = Arc::new(files);
-                self.results.clear();
+                self.results = Vec::new();
                 self.selected = 0;
                 self.preview = None;
                 self.inspect();
@@ -121,9 +123,16 @@ impl App {
                     self.files.len() - results.len()
                 );
                 self.results = results;
-                if let Some(updated) = replaced {
-                    self.files = Arc::new(updated);
-                    self.inspect();
+                if !replaced.is_empty() {
+                    let files = Arc::make_mut(&mut self.files);
+                    let mut changed = false;
+                    for (index, stamp) in replaced {
+                        files[index].refresh(stamp);
+                        changed |= index == self.selected;
+                    }
+                    if changed && !self.closing {
+                        self.inspect();
+                    }
                 }
             }
         }
@@ -131,13 +140,12 @@ impl App {
 
     fn poll(&mut self) {
         let Some(job) = &self.job else { return };
-        if self.checked.elapsed() >= INTERVAL {
+        if let Some(reply) = job.take_reply() {
+            self.job = None;
+            self.finish(reply);
+        } else if self.checked.elapsed() >= INTERVAL {
             self.progress = job.completed();
             self.checked = Instant::now();
-            if job.finished() {
-                let job = self.job.take().unwrap();
-                self.finish(job.join());
-            }
         }
     }
 
@@ -312,7 +320,8 @@ impl App {
                             None => RichText::new(&name),
                         };
                         let row = egui::Button::new(text).selected(current).truncate();
-                        if ui.add_sized([ui.available_width(), 31.0], row).on_hover_text(&name).clicked() {
+                        if ui.add_sized([ui.available_width(), 31.0], row).on_hover_text(&name).clicked()
+                            && (!current || !matches!(self.preview, Some(Ok(_)))) {
                             self.selected = index;
                             self.inspect();
                         }
@@ -386,7 +395,7 @@ mod tests {
     }
 
     #[test]
-    fn forwarded_files_open_in_preview_without_modifying_sources() {
+    fn forwarded_files_are_discovered_without_waiting_for_a_progress_tick() {
         let dir = std::env::temp_dir().join(format!("plain-clean-open-{}", std::process::id()));
         std::fs::create_dir(&dir).unwrap();
         let first = dir.join("a photo #1.pgm");
@@ -396,17 +405,21 @@ mod tests {
         std::fs::write(&second, source).unwrap();
         let ctx = egui::Context::default();
         let mut app = App::new(&ctx, vec![first.clone(), second.clone()]);
-        for _ in 0..2 {
-            let job = app.job.take().unwrap();
-            assert!(!job.writing());
-            app.finish(job.join());
-        }
-        assert!(app.job.is_none());
-        assert_eq!(app.files.len(), 2);
-        assert_eq!(app.files[app.selected].label(), "a photo #1.pgm");
-        let report = app.preview.unwrap().unwrap();
-        assert_eq!(report.format, "PGM");
-        assert!(report.rows.iter().any(|(_, v)| v == "camera"));
+        let job = app.job.take().unwrap();
+        assert!(!job.writing());
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let reply = loop {
+            if let Some(reply) = job.take_reply() {
+                break reply;
+            }
+            assert!(Instant::now() < deadline);
+            std::thread::yield_now();
+        };
+        let Reply::Opened(files, 0) = reply else {
+            panic!("Expected both forwarded files");
+        };
+        assert_eq!(files.len(), 2);
+        assert_eq!(files[0].label(), "a photo #1.pgm");
         assert_eq!(std::fs::read(&first).unwrap(), source);
         assert_eq!(std::fs::read(&second).unwrap(), source);
         std::fs::remove_dir_all(dir).unwrap();
