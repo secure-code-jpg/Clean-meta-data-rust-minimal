@@ -42,27 +42,13 @@ sleep 7
 flatpak ps --columns=application | grep -F "$id"
 grim dist/plain-clean.png
 # A running window alone can also mean the portal paths were inaccessible.
-# Check both rows and the automatically displayed metadata on the runner.
+# Check the file count and the automatically displayed metadata on the runner.
 grim -s 3 target/preview.png
 tesseract target/preview.png target/preview --psm 11
 cat target/preview.txt
-if ! grep -iq 'Beach' target/preview.txt ||
-   ! grep -iq 'Forest' target/preview.txt ||
-   ! grep -iq 'Sample camera' target/preview.txt; then
-    # Diagnose the synthetic test files inside the running sandbox.
-    tesseract target/preview.png stdout --psm 6
-    flatpak documents
-    flatpak enter "$id" sh -c '
-        echo "Sandbox runtime $XDG_RUNTIME_DIR"
-        ls -ld /run/user/* "$XDG_RUNTIME_DIR"/doc
-        for proc in /proc/[0-9]*; do
-            if [ "$(cat "$proc/comm")" = plain-clean ]; then
-                tr "\000" "\n" < "$proc/cmdline"
-                xargs -0 -r stat < "$proc/cmdline"
-            fi
-        done'
-    exit 1
-fi
+grep -iqF 'Files (2)' target/preview.txt
+grep -iqF 'Beach' target/preview.txt
+grep -iqF 'Sample camera' target/preview.txt
 sha256sum --check target/originals.sha256
 python3 scripts/idle.py | tee dist/idle.txt
 flatpak kill "$id"
