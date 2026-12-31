@@ -239,7 +239,11 @@ impl App {
                                 ui.colored_label(ERROR, e);
                             }
                             Some(Ok(report)) => {
-                                let unit = if report.blocks == 1 { "block" } else { "blocks" };
+                                let unit = if report.blocks == 1 {
+                                    "block"
+                                } else {
+                                    "blocks"
+                                };
                                 ui.label(caption(&format!(
                                     "{}   /   {} removable {unit}",
                                     report.format, report.blocks
