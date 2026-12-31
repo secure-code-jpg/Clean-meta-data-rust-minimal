@@ -3,6 +3,8 @@
 ## Implemented
 
 - Dark-only Rust and egui window with a virtualized file list, a current metadata sidebar and cancellable work.
+- A restricted process for selected metadata previews with bounded replies, time and memory.
+- Reduced folder scan system calls, variable I/O buffers and queue updates limited to changed files. Completed jobs wake the UI immediately. Progress stays at one update per second.
 - File manager **Open With** support for one or more files using Flatpak document forwarding.
 - Portal-only selection, recursive folder scanning, save-copy and confirmed replacement commands.
 - Documents include DOCX, XLSX, PPTX, ODT, ODS, ODP, ODG, ODF, ODC, ODI, ODM, DOC, XLS, PPT, PDF, RTF, HTML, EML, MBOX, ICS, vCard, RSS, Atom, Debian control text, patches, shell scripts, checksum notes, plain text, Open Board files, PostScript, subtitles, lyrics, OPML, GPX, FictionBook, AbiWord, COLLADA, PLY, glTF, MOBI, torrents, ar and cpio.

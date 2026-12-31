@@ -4,6 +4,14 @@ GitHub Actions is the build and test environment. The workflow checks the manife
 
 The [fixture directory](../tests/fixtures) stores tiny hex-encoded images and silent FLAC, MP3, Opus and Vorbis clips. The tests insert synthetic tags, compare the filtered bytes with the expected payload and verify a second cleaning pass changes nothing. The filesystem tests use disposable directories. The Office tests construct synthetic packages for all six types, compare retained content, and reject risky entries. They do not validate rendering in desktop office suites.
 
+The integration tests start the same preview worker as the app using synthetic files and check that an input changed after discovery is rejected. An isolated test process installs the syscall filter and checks that opening a path and creating a socket fail. Other tests cover malformed and excessive replies, cancellation, skipped entries, deduplication and unchanged replacements. The Flatpak check verifies the worker under the installed sandbox.
+
+## Scan and preview measurements
+
+Two GitHub test runs compared the scan against commit `e800aa7` on the same runner within each run. Each version scanned a local folder of 2,500 small synthetic PGM files 13 times in the default Cargo test profile. [Run one](https://github.com/secure-code-jpg/Clean-meta-data-rust-minimal/actions/runs/53053639437/job/164281699612) measured median times of 30.47 ms before and 23.84 ms after. [Run two](https://github.com/secure-code-jpg/Clean-meta-data-rust-minimal/actions/runs/53054139657/job/164283325271) measured 43.09 ms and 30.54 ms. The second run also timed 21 isolated previews of one tiny PGM file, including process startup and shutdown. The median was 2.54 ms.
+
+These are local filesystem measurements using synthetic files. Real portal I/O, whole-file processing and rendering costs vary. The benchmarks ran on a review branch and add no work to regular builds.
+
 ## Real desktop checks
 
 Use only disposable copies. Test on a Wayland desktop with a working file chooser backend.

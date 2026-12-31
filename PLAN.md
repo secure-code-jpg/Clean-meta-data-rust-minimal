@@ -14,7 +14,9 @@
 | [eframe 0.33.3](https://docs.rs/eframe/0.33.3/eframe/) | Re-exports egui, hosts the window and draws via Glow | Default features disabled. Enable the standard font, Wayland and Glow. Mesa uses software rendering. |
 | [ashpd 0.12.3](https://docs.rs/ashpd/0.12.3/ashpd/) | XDG FileChooser requests over the sandbox's portal bus | Only local file URIs are accepted. No picker fallback. |
 | [futures-lite 2.6.1](https://docs.rs/futures-lite/2.6.1/futures_lite/) | Wait for a portal response on the worker | No UI-thread blocking or separate application async runtime. |
-| [rustix 1.1.4](https://docs.rs/rustix/1.1.4/rustix/fs/) | Directory-relative Linux file operations | Use no-follow opens, exclusive creation, rename and cleanup. |
+| [rustix 1.1.4](https://docs.rs/rustix/1.1.4/rustix/fs/) | Directory-relative Linux file operations and preview resource limits | Use no-follow opens, exclusive creation, rename and cleanup. |
+| [seccompiler 0.5.0](https://docs.rs/seccompiler/0.5.0/) | Install a Linux system call allowlist for the disposable preview worker | No JSON support. The app reports a failed preview if the filter cannot be installed. |
+| [libc 0.2.192](https://docs.rs/libc/0.2.192/) | Linux syscall and flag constants for seccompiler | Already present in the lockfile. No direct C calls. |
 | [kamadak-exif 0.6.1](https://docs.rs/kamadak-exif/0.6.1/exif/) | Decode common camera, location and time fields for the sidebar | Preview only. Limit input to the first sampled EXIF block. |
 | [crc32fast 1.5.0](https://docs.rs/crc32fast/1.5.0/crc32fast/) | Verify PNG checksums while streaming each chunk | Check dropped chunks too. |
 | [zip 9.0.5](https://docs.rs/zip/9.0.5/) | Read and rewrite ZIP containers, including Office packages | Stored and Deflate entries only, without extraction to disk. |

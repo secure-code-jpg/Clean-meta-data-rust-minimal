@@ -7,6 +7,18 @@ mod commands;
 use eframe::egui;
 
 fn main() -> eframe::Result {
+    // Flatpak forwards absolute paths. This internal mode takes no path argument.
+    let mut args = std::env::args_os().skip(1).peekable();
+    if args
+        .peek()
+        .is_some_and(|s| s == plain_clean::preview::WORKER)
+    {
+        std::process::exit(if plain_clean::preview::worker().is_ok() {
+            0
+        } else {
+            1
+        });
+    }
     if !std::path::Path::new("/.flatpak-info").is_file()
         || (std::env::var_os("WAYLAND_DISPLAY").is_none()
             && std::env::var_os("WAYLAND_SOCKET").is_none())
@@ -24,7 +36,7 @@ fn main() -> eframe::Result {
         ..Default::default()
     };
     // Flatpak maps the desktop file's %F arguments into the sandbox.
-    let paths = std::env::args_os().skip(1).map(Into::into).collect();
+    let paths = args.map(Into::into).collect();
     eframe::run_native(
         "plain-clean",
         options,

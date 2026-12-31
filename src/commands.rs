@@ -1,15 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-only
 use plain_clean::{
     files::{self, Item, Target},
-    formats::Report,
     portal::Picker,
+    preview::Preview,
 };
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{
     atomic::{AtomicBool, AtomicUsize, Ordering},
+    mpsc::{self, Receiver, TryRecvError},
     Arc,
 };
-use std::thread::{self, JoinHandle};
+use std::thread;
 
 pub enum Command {
     Open { folder: bool },
@@ -22,8 +23,8 @@ pub enum Command {
 pub enum Reply {
     Message(String),
     Opened(Vec<Item>, usize),
-    Preview(Result<Report, String>),
-    Finished(Vec<Result<String, String>>, Option<Vec<Item>>),
+    Preview(Result<Preview, String>),
+    Finished(Vec<Result<String, String>>, Vec<(usize, files::Stamp)>),
 }
 
 #[derive(Default)]
@@ -67,7 +68,8 @@ impl State {
                 self.discover(paths, false)
             }
             Command::Inspect(item) => Ok(Reply::Preview(
-                files::preview(&item, &self.stop).map_err(|e| e.to_string()),
+                files::preview(&item, &self.stop, Path::new("/proc/self/exe"))
+                    .map_err(|e| e.to_string()),
             )),
             Command::Save(items) => {
                 let picker = if items.len() == 1 {
@@ -90,7 +92,7 @@ impl State {
     }
 
     fn process(&self, items: Arc<Vec<Item>>, target: Target) -> Reply {
-        let mut updated = matches!(target, Target::Replace).then(|| items.as_ref().clone());
+        let mut updated = Vec::new();
         let mut results = Vec::with_capacity(items.len());
         for (index, item) in items.iter().enumerate() {
             if self.stop.load(Ordering::Relaxed) {
@@ -98,13 +100,13 @@ impl State {
             }
             match files::clean(item, &target, &self.stop) {
                 Ok(saved) => {
-                    if let (Some(list), Some(new)) = (&mut updated, saved.updated) {
-                        list[index] = new;
+                    if let Some(stamp) = saved.updated {
+                        updated.push((index, stamp));
                     }
                     results.push(Ok(saved.note));
                 }
                 Err(_) if self.stop.load(Ordering::Relaxed) => break,
-                Err(error) => results.push(Err(error.to_string())),
+                Err(error) => results.push(Err(plain_clean::plain(&error.to_string()))),
             }
             self.count.store(index + 1, Ordering::Relaxed);
         }
@@ -114,13 +116,14 @@ impl State {
 
 pub struct Job {
     state: Arc<State>,
-    thread: JoinHandle<Reply>,
+    reply: Receiver<Reply>,
     description: &'static str,
     writing: bool,
+    previewing: bool,
 }
 
 impl Job {
-    pub fn start(command: Command) -> Self {
+    pub fn start(command: Command, ctx: eframe::egui::Context) -> Self {
         let state = Arc::new(State::default());
         let runner = state.clone();
         let (description, writing) = match &command {
@@ -129,23 +132,41 @@ impl Job {
             Command::Save(_) => ("Saving clean copies", true),
             Command::Replace(_) => ("Replacing originals", true),
         };
-        let thread = thread::spawn(move || runner.run(command).unwrap_or_else(Reply::Message));
+        let previewing = matches!(command, Command::Inspect(_));
+        let (sender, reply) = mpsc::sync_channel(1);
+        thread::spawn(move || {
+            let result = runner.run(command).unwrap_or_else(Reply::Message);
+            // Publish before waking the UI so it never waits on a worker thread.
+            if sender.send(result).is_ok() {
+                ctx.request_repaint();
+            }
+        });
         Self {
             state,
-            thread,
+            reply,
             description,
             writing,
+            previewing,
         }
     }
 
     pub fn writing(&self) -> bool {
         self.writing
     }
+    pub fn wait_on_close(&self) -> bool {
+        self.writing || self.previewing
+    }
     pub fn completed(&self) -> usize {
         self.state.count.load(Ordering::Relaxed)
     }
-    pub fn finished(&self) -> bool {
-        self.thread.is_finished()
+    pub fn take_reply(&self) -> Option<Reply> {
+        match self.reply.try_recv() {
+            Ok(reply) => Some(reply),
+            Err(TryRecvError::Empty) => None,
+            Err(TryRecvError::Disconnected) => {
+                Some(Reply::Message("Worker stopped unexpectedly.".into()))
+            }
+        }
     }
     pub fn cancel(&self) {
         self.state.stop.store(true, Ordering::Relaxed);
@@ -170,11 +191,5 @@ impl Job {
         } else {
             self.description.into()
         }
-    }
-
-    pub fn join(self) -> Reply {
-        self.thread
-            .join()
-            .unwrap_or_else(|_| Reply::Message("Worker stopped unexpectedly.".into()))
     }
 }

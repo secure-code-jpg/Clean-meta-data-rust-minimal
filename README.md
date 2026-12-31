@@ -125,7 +125,9 @@ No image or audio re-encoding. Stripping EXIF orientation and ICC profiles can c
 
 ## Implementation
 
-One background job handles portal dialogs and streaming I/O. Progress is sampled at most once per second. Input events remain responsive. There is no idle polling timer. The file list draws only rows in view. Cleaning uses 64 KiB input and output buffers. The sidebar caps previews at 48 rows.
+One background job handles portal dialogs and streaming I/O. It wakes the UI when it finishes. Progress is sampled at most once per second, with no idle polling timer. The file list draws only rows in view. Cleaning uses 4–64 KiB input and output buffers. Replacement records file identity changes without duplicating the queue.
+
+When you select a file, a short-lived process reads its metadata under Linux seccomp and resource limits. It receives a read-only file and returns up to 48 rows of plain text. If isolation fails or a limit is exceeded, the preview stops. File identification and explicit cleaning still run in the main app’s Flatpak sandbox. A preview is not a safety check for the file. See [preview isolation](SECURITY.md#preview-isolation).
 
 All compilation, testing and Flatpak packaging run on GitHub Actions. The [workflow](.github/workflows/check.yml) checks the locked dependencies, formats, tests and lints the Rust code. The Flatpak job vendors the pinned sources, builds offline, installs the bundle and checks its permissions and startup under a headless Wayland compositor.
 

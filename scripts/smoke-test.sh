@@ -46,7 +46,9 @@ grim dist/plain-clean.png
 grim -s 3 target/preview.png
 tesseract target/preview.png target/preview --psm 11
 cat target/preview.txt
-grep -iqF 'Files (2)' target/preview.txt
+# OCR can drop the start of "Files" against the dark background. Only
+# the file-count heading in this fixture has a parenthesized number.
+grep -qF '(2)' target/preview.txt
 grep -iqF 'Beach' target/preview.txt
 grep -iqF 'Sample camera' target/preview.txt
 sha256sum --check target/originals.sha256
