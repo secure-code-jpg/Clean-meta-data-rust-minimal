@@ -277,12 +277,6 @@ impl App {
                     ui.label(RichText::new("Remove embedded metadata").size(21.0).strong());
                     ui.label("Open files or scan a folder and its subfolders.");
                     ui.label(RichText::new("Images    ·    Audio    ·    Documents    ·    Archives").color(ui.visuals().hyperlink_color).strong());
-                    ui.small("JPEG, PNG, WebP, GIF, BMP, ICO, SVG, TGA, Netpbm");
-                    ui.small("FLAC, MP3, WAV, AIFF, AIFC, AU, Opus, Vorbis, MIDI");
-                    ui.small("Office, DOC, RTF, HTML, email, ICS, vCard, RSS");
-                    ui.small("ZIP, EPUB, MP4, ISO, Patch, Gzip, XZ, Zstd, TAR");
-                    ui.small("PDF, TIFF, HEIC, AVIF, JPEG XL, MOV, MKV, AAC, WOFF, SQLite");
-                    ui.small("RAW, PSD, AVI, SWF, MOBI, glTF, torrent");
                 });
                 return;
             }
