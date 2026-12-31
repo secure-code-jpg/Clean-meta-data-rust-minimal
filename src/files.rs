@@ -239,11 +239,16 @@ impl Scan<'_> {
                     | "cbz"
                     | "cbr"
                     | "epub"
+                    | "3mf"
+                    | "kmz"
+                    | "pages"
+                    | "numbers"
+                    | "key"
             )
         });
-        let ole_ext = ext
-            .as_deref()
-            .is_some_and(|ext| matches!(ext, "doc" | "xls" | "ppt" | "dot" | "xlt" | "pot"));
+        let ole_ext = ext.as_deref().is_some_and(|ext| {
+            matches!(ext, "doc" | "xls" | "ppt" | "dot" | "xlt" | "pot" | "msg")
+        });
         let text_only = kind == Some("TXT") && ext.as_deref() != Some("txt");
         let flatpak_only = kind == Some("Flatpak") && ext.as_deref() != Some("flatpak");
         if kind.is_none()

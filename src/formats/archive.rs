@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! ZIP timestamps, comments and extra fields. EPUB property elements too.
+//! ZIP timestamps, comments and extra fields.
+//! EPUB, KMZ, 3MF and iWork property text too.
 //! Office packages are handed to the existing Office filter unchanged.
 //! Payloads are rewritten with the same method. Names stay.
 use super::*;
@@ -9,6 +10,7 @@ use std::io::Cursor;
 
 const MAX_MEMBER: u64 = 128 * 1024 * 1024;
 const MAX_OPF: u64 = 1024 * 1024;
+const MAX_XML: u64 = 2 * 1024 * 1024;
 
 fn bad() -> io::Error {
     invalid("Unsupported or damaged ZIP.")
@@ -243,6 +245,31 @@ fn clean_opf(input: &[u8], info: &mut Report) -> io::Result<Vec<u8>> {
 }
 
 fn classify(names: &[String], mime: Option<&[u8]>) -> &'static str {
+    let lower = |name: &String| name.to_ascii_lowercase();
+    if names
+        .iter()
+        .any(|name| name.eq_ignore_ascii_case("3D/3dmodel.model"))
+    {
+        return "3MF";
+    }
+    if names
+        .iter()
+        .any(|name| lower(name).contains("calculationengine"))
+    {
+        return "Numbers";
+    }
+    if names.iter().any(|name| lower(name).contains("index/slide")) {
+        return "Keynote";
+    }
+    if names
+        .iter()
+        .any(|name| lower(name).contains("index/document.iwa"))
+    {
+        return "Pages";
+    }
+    if names.iter().any(|name| lower(name).ends_with(".kml")) {
+        return "KMZ";
+    }
     if names.iter().any(|n| n == "[Content_Types].xml") {
         return "Office";
     }
@@ -338,22 +365,40 @@ pub(super) fn filter(
     }
     info.format = kind;
     let mut dirty = !blocks.is_empty();
-    let mut cleaned_opf = Vec::new();
-    if kind == "EPUB" {
-        for (i, name) in names.iter().enumerate() {
-            if !name.to_ascii_lowercase().ends_with(".opf") {
-                continue;
+    let mut rewritten = Vec::new();
+    let cap = if kind == "EPUB" { MAX_OPF } else { MAX_XML };
+    let targets: Vec<usize> = names
+        .iter()
+        .enumerate()
+        .filter(|(_, name)| match kind {
+            "EPUB" => name.to_ascii_lowercase().ends_with(".opf"),
+            "KMZ" => name.to_ascii_lowercase().ends_with(".kml"),
+            "3MF" => name.eq_ignore_ascii_case("3D/3dmodel.model"),
+            "Pages" | "Numbers" | "Keynote" => name.to_ascii_lowercase().ends_with(".plist"),
+            _ => false,
+        })
+        .map(|(index, _)| index)
+        .collect();
+    for index in targets {
+        let file = archive.by_index(index).map_err(|_| bad())?;
+        let mut raw = Vec::new();
+        io::copy(&mut file.take(cap + 1), &mut raw)?;
+        require(raw.len() as u64 <= cap, "Archive metadata is too large.")?;
+        let cleaned = if kind == "EPUB" {
+            clean_opf(&raw, info)?
+        } else {
+            let mut cleaned = raw.clone();
+            match kind {
+                "KMZ" => super::docs::clean_kml(&mut cleaned, info),
+                "3MF" => super::docs::clean_model(&mut cleaned, info),
+                _ => super::docs::clean_plist(&mut cleaned, info),
             }
-            let file = archive.by_index(i).map_err(|_| bad())?;
-            let mut raw = Vec::new();
-            io::copy(&mut file.take(MAX_OPF + 1), &mut raw)?;
-            require(raw.len() as u64 <= MAX_OPF, "OPF is too large.")?;
-            let cleaned = clean_opf(&raw, info)?;
-            if cleaned != raw {
-                dirty = true;
-            }
-            cleaned_opf.push((name.clone(), cleaned));
+            cleaned
+        };
+        if cleaned != raw {
+            dirty = true;
         }
+        rewritten.push((names[index].clone(), cleaned));
     }
     if !dirty {
         drop(archive);
@@ -388,7 +433,7 @@ pub(super) fn filter(
             continue;
         }
         writer.start_file(&name, options).map_err(|_| bad())?;
-        if let Some((_, data)) = cleaned_opf.iter().find(|(n, _)| n == &name) {
+        if let Some((_, data)) = rewritten.iter().find(|(n, _)| n == &name) {
             writer.write_all(data)?;
         } else if name == "mimetype" && kind == "EPUB" {
             let bytes = mime.as_deref().unwrap_or(b"application/epub+zip");

@@ -2,12 +2,15 @@
 //! Streaming container filters. Preview and cleaning share the same rules.
 mod aac;
 mod archive;
+mod asf;
 mod audio;
 mod bmp;
 mod compress;
+mod djvu;
 mod docs;
 mod ebml;
 mod flac;
+mod font;
 mod gif;
 mod gzip;
 mod heif;
@@ -28,8 +31,10 @@ mod pdf;
 mod png;
 mod rtf;
 mod sealed;
+mod sevenz;
 mod sqlite;
 mod still;
+mod stl;
 mod tar;
 mod tga;
 mod tiff;
@@ -187,6 +192,9 @@ pub fn sniff(r: &mut (impl Read + Seek)) -> io::Result<Option<&'static str>> {
         }
         return Ok(Some(kind));
     }
+    if stl::binary(r)? {
+        return Ok(Some("STL"));
+    }
     if tga::matches(r)? {
         return Ok(Some("TGA"));
     }
@@ -235,8 +243,12 @@ pub fn detect(bytes: &[u8]) -> Option<&'static str> {
         Some("Ogg")
     } else if bytes.starts_with(b"PK\x03\x04") {
         Some("Zip")
+    } else if sealed::rar(bytes) {
+        Some("RAR")
     } else if bytes.starts_with(b"\xfd7zXZ\0") {
         Some("XZ")
+    } else if sevenz::prefix(bytes) {
+        Some("7z")
     } else if bytes.len() >= 4 && bytes.starts_with(b"BZh") && matches!(bytes[3], b'1'..=b'9') {
         Some("BZ2")
     } else if bytes.starts_with(b"\x28\xb5\x2f\xfd")
@@ -255,10 +267,18 @@ pub fn detect(bytes: &[u8]) -> Option<&'static str> {
         Some("JXL")
     } else if let Some(kind) = woff::prefix(bytes) {
         Some(kind)
+    } else if let Some(kind) = font::kind(bytes) {
+        Some(kind)
+    } else if asf::prefix(bytes) {
+        Some("ASF")
+    } else if djvu::prefix(bytes) {
+        Some("DjVu")
     } else if let Some(kind) = heif::prefix(bytes) {
         Some(kind)
     } else if media::cr3(bytes) {
         Some("CR3")
+    } else if let Some(kind) = sealed::phone(bytes) {
+        Some(kind)
     } else if mp4::prefix(bytes) {
         Some("MP4")
     } else if ole::prefix(bytes) {
@@ -271,6 +291,8 @@ pub fn detect(bytes: &[u8]) -> Option<&'static str> {
         Some(kind)
     } else if let Some(kind) = media::kind(bytes) {
         Some(kind)
+    } else if stl::text(bytes) {
+        Some("STL")
     } else if let Some(kind) = docs::kind(bytes) {
         Some(kind)
     } else if bytes.len() >= 3 && bytes[0] == b'P' && bytes[2].is_ascii_whitespace() {
@@ -359,12 +381,26 @@ pub fn process<R: BufRead + Seek, W: Write + Seek>(
             media::filter(r, w, &mut info)?
         }
         "PS" | "ASS" | "VTT" | "LRC" | "OPML" | "GPX" | "FB2" | "ABW" | "DAE" | "PLY" | "GLTF"
-        | "GLB" | "MOBI" | "Torrent" | "AR" | "CPIO" => docs::filter(r, w, &mut info)?,
+        | "GLB" | "MOBI" | "Torrent" | "AR" | "CPIO" | "KML" | "SRT" => {
+            docs::filter(r, w, &mut info)?
+        }
+        "TTF" | "OTF" => font::filter(r, w, &mut info)?,
+        "ASF" => asf::filter(r, w, &mut info)?,
+        "7z" => sevenz::filter(r, w, &mut info)?,
+        "STL" => stl::filter(r, w, &mut info)?,
+        "DjVu" => djvu::filter(r, w, &mut info)?,
         "KDBX" => {
             sealed::refuse("KeePass databases authenticate their header and cannot be rewritten.")?
         }
         "Flatpak" => {
             sealed::refuse("Flatpak bundles are content-addressed and cannot be rewritten.")?
+        }
+        "RAR" => sealed::refuse("RAR archives checksum their headers and cannot be rewritten.")?,
+        "3GP" => {
+            sealed::refuse("3GP files are refused. Export an MP4 copy if you need one cleaned.")?
+        }
+        "M4V" => {
+            sealed::refuse("M4V files are refused. Export an MP4 copy if you need one cleaned.")?
         }
         _ => unreachable!(),
     }

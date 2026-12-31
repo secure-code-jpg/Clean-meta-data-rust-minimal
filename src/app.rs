@@ -283,6 +283,7 @@ impl App {
                     ui.small("ZIP, EPUB, MP4, ISO, Patch, Gzip, XZ, Zstd, TAR");
                     ui.small("PDF, TIFF, HEIC, AVIF, JPEG XL, MOV, MKV, AAC, WOFF, SQLite");
                     ui.small("RAW, PSD, AVI, SWF, MOBI, glTF, torrent");
+                    ui.small("TTF, MSG, 7z, WMA, KML, STL, DjVu, SRT");
                 });
                 return;
             }
