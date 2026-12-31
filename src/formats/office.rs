@@ -106,6 +106,18 @@ pub(super) fn filter(
         let member = archive.by_index(i).map_err(|_| bad())?;
         let name = member.name();
         let lower = name.to_ascii_lowercase();
+        if matches!(lower.as_str(), "meta.xml" | "meta-inf/manifest.xml") {
+            require(
+                matches!(name, "meta.xml" | "META-INF/manifest.xml"),
+                "Nonstandard OpenDocument path.",
+            )?;
+        }
+        if lower.starts_with("docprops/") && lower.ends_with(".xml") {
+            require(
+                property(name, false).is_some(),
+                "Nonstandard Office properties.",
+            )?;
+        }
         require(
             name.len() <= 1024
                 && name.as_bytes() == member.name_raw()

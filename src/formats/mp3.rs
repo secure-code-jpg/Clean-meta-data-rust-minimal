@@ -40,14 +40,15 @@ fn fields(mut data: &[u8], version: u8, info: &mut Report) {
                 info.text(label, value);
             } else if matches!(encoding, 1 | 2) {
                 let le = value.starts_with(&[0xff, 0xfe]);
-                let words = value
-                    .chunks_exact(2)
+                let (pairs, _) = value.as_chunks::<2>();
+                let words = pairs
+                    .iter()
                     .take(241)
                     .map(|v| {
                         if le {
-                            u16::from_le_bytes([v[0], v[1]])
+                            u16::from_le_bytes(*v)
                         } else {
-                            u16::from_be_bytes([v[0], v[1]])
+                            u16::from_be_bytes(*v)
                         }
                     })
                     .filter(|&v| v != 0xfeff)

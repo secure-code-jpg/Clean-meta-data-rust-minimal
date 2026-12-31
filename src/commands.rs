@@ -4,6 +4,7 @@ use plain_clean::{
     formats::Report,
     portal::Picker,
 };
+use std::path::PathBuf;
 use std::sync::{
     atomic::{AtomicBool, AtomicUsize, Ordering},
     Arc,
@@ -12,6 +13,7 @@ use std::thread::{self, JoinHandle};
 
 pub enum Command {
     Open { folder: bool },
+    Forwarded(Vec<PathBuf>),
     Inspect(Item),
     Save(Arc<Vec<Item>>),
     Replace(Arc<Vec<Item>>),
@@ -32,11 +34,17 @@ struct State {
 }
 
 impl State {
-    fn choose(&self, picker: Picker) -> Result<Vec<std::path::PathBuf>, String> {
+    fn choose(&self, picker: Picker) -> Result<Vec<PathBuf>, String> {
         self.choosing.store(true, Ordering::Relaxed);
         let answer = picker.choose();
         self.choosing.store(false, Ordering::Relaxed);
         answer
+    }
+
+    fn discover(&self, paths: Vec<PathBuf>, folder: bool) -> Result<Reply, String> {
+        let (items, skipped) =
+            files::discover(paths, folder, &self.stop, &self.count).map_err(|e| e.to_string())?;
+        Ok(Reply::Opened(items, skipped))
     }
 
     fn run(&self, command: Command) -> Result<Reply, String> {
@@ -50,9 +58,13 @@ impl State {
                 if paths.is_empty() {
                     return Ok(Reply::Message("Selection cancelled.".into()));
                 }
-                let (items, skipped) = files::discover(paths, folder, &self.stop, &self.count)
-                    .map_err(|e| e.to_string())?;
-                Ok(Reply::Opened(items, skipped))
+                self.discover(paths, folder)
+            }
+            Command::Forwarded(paths) => {
+                if paths.iter().any(|path| !path.is_absolute()) {
+                    return Err("Open local files with the desktop file manager.".into());
+                }
+                self.discover(paths, false)
             }
             Command::Inspect(item) => Ok(Reply::Preview(
                 files::preview(&item, &self.stop).map_err(|e| e.to_string()),
@@ -113,7 +125,7 @@ impl Job {
         let runner = state.clone();
         let (description, writing) = match &command {
             Command::Inspect(_) => ("Reading metadata", false),
-            Command::Open { .. } => ("Scanning files", false),
+            Command::Open { .. } | Command::Forwarded(_) => ("Scanning files", false),
             Command::Save(_) => ("Saving clean copies", true),
             Command::Replace(_) => ("Replacing originals", true),
         };

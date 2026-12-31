@@ -9,6 +9,7 @@ if grep -Eq '^(shared|devices|filesystems|features)=.+' dist/permissions.txt; th
 export WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 WLR_RENDERER=pixman
 unset DISPLAY WAYLAND_DISPLAY
 cat > target/sway.conf <<'CONFIG'
+xwayland disable
 output * resolution 1000x680
 default_border none
 focus_follows_mouse no
@@ -26,11 +27,28 @@ socket=$(find "$XDG_RUNTIME_DIR" -maxdepth 1 -type s -name 'wayland-*' | head -n
 test -n "$socket"
 WAYLAND_DISPLAY=$(basename "$socket")
 export WAYLAND_DISPLAY
-flatpak run --user "$id" &
-app=$!
-sleep 6
-kill -0 "$app"
+# Exercise the installed launcher as a file manager would. The input files are
+# outside the sandbox, so the Documents portal has to forward them to the app.
+desktop="$HOME/.local/share/flatpak/exports/share/applications/$id.desktop"
+grep -E '^Exec=.*--file-forwarding .*@@ %F @@' "$desktop"
+grep -q '^MimeType=.*image/jpeg;' "$desktop"
+first="$PWD/target/Beach #1.pgm"
+second="$PWD/target/Forest 2.pgm"
+printf 'P5\n#Sample camera\n1 1\n255\nX' > "$first"
+printf 'P5\n#Second camera\n1 1\n255\nY' > "$second"
+sha256sum "$first" "$second" > target/originals.sha256
+gio launch "$desktop" "$first" "$second"
+sleep 7
+flatpak ps --columns=application | grep -F "$id"
 grim dist/plain-clean.png
-# Measure the idle GUI only. The compositor and packaging tools are separate processes.
+# A running window alone can also mean the portal paths were inaccessible.
+# Check the file count and the automatically displayed metadata on the runner.
+grim -s 3 target/preview.png
+tesseract target/preview.png target/preview --psm 11
+cat target/preview.txt
+grep -iqF 'Files (2)' target/preview.txt
+grep -iqF 'Beach' target/preview.txt
+grep -iqF 'Sample camera' target/preview.txt
+sha256sum --check target/originals.sha256
 python3 scripts/idle.py | tee dist/idle.txt
-kill "$app"
+flatpak kill "$id"

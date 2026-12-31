@@ -4,11 +4,11 @@
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>GPL-3.0-only</project_license>
   <name>plain-clean</name>
-  <summary>Inspect and remove embedded image and audio metadata</summary>
+  <summary>Remove metadata from images, audio and documents</summary>
   <developer id="io.github.secure_code_jpg"><name>secure-code-jpg</name></developer>
   <description>
     <p>Open files or a folder through the desktop portal and inspect embedded tags in the side panel. Save clean copies or confirm replacement of the originals.</p>
-    <p>plain-clean runs offline on Wayland and streams JPEG, PNG, still WebP, GIF and native FLAC files without re-encoding the media.</p>
+    <p>plain-clean cleans image and audio tags without re-encoding the media. It also clears standard Microsoft Office and OpenDocument properties.</p>
   </description>
   <launchable type="desktop-id">io.github.secure_code_jpg.plain-clean.desktop</launchable>
   <url type="homepage">https://github.com/secure-code-jpg/Clean-meta-data-rust-minimal</url>

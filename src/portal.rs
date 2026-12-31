@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! FileChooser is the only entry point for host paths. No native picker fallback.
+//! In-app selections use FileChooser. Flatpak forwards desktop selections separately.
 use ashpd::desktop::file_chooser::SelectedFiles;
 use futures_lite::future::block_on;
 use std::path::PathBuf;

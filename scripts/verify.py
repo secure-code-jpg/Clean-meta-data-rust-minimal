@@ -24,6 +24,14 @@ assert meta.findtext('id') == app
 assert meta.findtext('project_license') == cargo['package']['license']
 assert meta.findtext('launchable') == app + '.desktop'
 ET.parse(root / 'data' / f'{app}.svg')
-assert ('Exec=' + manifest['command'] + '\n') in (root / 'data' / f'{app}.desktop').read_text()
+desktop = (root / 'data' / f'{app}.desktop').read_text().splitlines()
+assert 'Exec=' + manifest['command'] + ' %F' in desktop
+assert 'exec /app/libexec/plain-clean "$@"' in (root / 'data' / 'launch').read_text().splitlines()
+types = next(line for line in desktop if line.startswith('MimeType=')).split('=', 1)[1]
+supported = set(types.rstrip(';').split(';'))
+assert {'image/jpeg', 'image/png', 'audio/mpeg', 'audio/ogg',
+        'image/x-portable-arbitrarymap', 'application/vnd.oasis.opendocument.text'} <= supported
+assert 'application/octet-stream' not in supported and 'inode/directory' not in supported
+ET.parse(root / 'data' / f'{app}.xml')
 assert app in (root / 'src' / 'main.rs').read_text()
 print('Verified the Wayland-only manifest, dependency pins, license and desktop integration.')

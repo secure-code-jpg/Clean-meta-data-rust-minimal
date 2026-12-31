@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="image/x-portable-arbitrarymap">
+    <comment>Portable arbitrary map</comment>
+    <sub-class-of type="image/x-portable-anymap"/>
+    <glob pattern="*.pam"/>
+  </mime-type>
+</mime-info>
