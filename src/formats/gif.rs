@@ -8,17 +8,26 @@ fn palette(r: &mut impl BufRead, w: &mut impl Write, packed: u8) -> io::Result<(
     Ok(())
 }
 
-fn subblocks(r: &mut impl BufRead, w: &mut impl Write, keep: bool, preview: &mut Vec<u8>)
-    -> io::Result<usize> {
+fn subblocks(
+    r: &mut impl BufRead,
+    w: &mut impl Write,
+    keep: bool,
+    preview: &mut Vec<u8>,
+) -> io::Result<usize> {
     let mut total = 0;
     loop {
         let n = byte(r)?;
-        if keep { w.write_all(&[n])?; }
-        if n == 0 { return Ok(total); }
+        if keep {
+            w.write_all(&[n])?;
+        }
+        if n == 0 {
+            return Ok(total);
+        }
         total += n as usize;
         pump(r, n as usize, |buf| {
-            if keep { w.write_all(buf)?; }
-            else if preview.len() < 512 {
+            if keep {
+                w.write_all(buf)?;
+            } else if preview.len() < 512 {
                 preview.extend_from_slice(&buf[..buf.len().min(512 - preview.len())]);
             }
             Ok(())
@@ -26,7 +35,11 @@ fn subblocks(r: &mut impl BufRead, w: &mut impl Write, keep: bool, preview: &mut
     }
 }
 
-pub(super) fn filter(r: &mut impl BufRead, w: &mut impl Write, info: &mut Report) -> io::Result<()> {
+pub(super) fn filter(
+    r: &mut impl BufRead,
+    w: &mut impl Write,
+    info: &mut Report,
+) -> io::Result<()> {
     let header = take::<13>(r)?;
     w.write_all(&header)?;
     palette(r, w, header[10])?;
@@ -47,7 +60,10 @@ pub(super) fn filter(r: &mut impl BufRead, w: &mut impl Write, info: &mut Report
                 let bits = byte(r)?;
                 require((2..=8).contains(&bits), "Bad GIF code size.")?;
                 w.write_all(&[bits])?;
-                require(subblocks(r, w, true, &mut text)? > 0, "Missing GIF image data.")?;
+                require(
+                    subblocks(r, w, true, &mut text)? > 0,
+                    "Missing GIF image data.",
+                )?;
                 image = true;
             }
             0x21 => match byte(r)? {
@@ -69,7 +85,10 @@ pub(super) fn filter(r: &mut impl BufRead, w: &mut impl Write, info: &mut Report
                     let id = take::<11>(r)?;
                     if matches!(&id, b"NETSCAPE2.0" | b"ANIMEXTS1.0") {
                         let looping = take::<5>(r)?;
-                        require(looping.starts_with(&[3, 1]) && looping[4] == 0, "Unknown GIF loop data.")?;
+                        require(
+                            looping.starts_with(&[3, 1]) && looping[4] == 0,
+                            "Unknown GIF loop data.",
+                        )?;
                         w.write_all(&[0x21, 0xff, 11])?;
                         w.write_all(&id)?;
                         w.write_all(&looping)?;

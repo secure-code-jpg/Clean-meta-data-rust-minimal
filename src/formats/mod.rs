@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Streaming container filters. Preview and cleaning share the same rules.
+mod flac;
+mod gif;
 mod jpeg;
 mod png;
 mod webp;
-mod gif;
-mod flac;
 
 use crate::plain;
 use std::io::{self, BufRead, Read, Seek, SeekFrom, Write};
@@ -24,46 +24,71 @@ pub struct Report {
 }
 
 impl Report {
-    fn capturing(&self) -> bool { self.preview && self.rows.len() < MAX_ROWS }
+    fn capturing(&self) -> bool {
+        self.preview && self.rows.len() < MAX_ROWS
+    }
 
     fn row(&mut self, key: &str, value: &str) {
-        if !self.preview { return; }
-        if !self.capturing() { self.truncated = true; return; }
+        if !self.preview {
+            return;
+        }
+        if !self.capturing() {
+            self.truncated = true;
+            return;
+        }
         let value = value.trim();
-        if value.chars().nth(240).is_some() { self.truncated = true; }
+        if value.chars().nth(240).is_some() {
+            self.truncated = true;
+        }
         self.rows.push((plain(key), plain(value)));
     }
 
     fn block(&mut self, key: &str, len: usize) {
         self.blocks += 1;
-        if self.preview { self.row(key, &format!("{len} bytes")); }
+        if self.preview {
+            self.row(key, &format!("{len} bytes"));
+        }
     }
 
     fn text(&mut self, key: &str, buf: &[u8]) {
         if self.capturing() {
             self.row(key, &String::from_utf8_lossy(&buf[..buf.len().min(1024)]));
             self.truncated |= buf.len() > 1024;
-        } else if self.preview { self.truncated = true; }
+        } else if self.preview {
+            self.truncated = true;
+        }
     }
 
     fn exif(&mut self, buf: &[u8]) {
-        if !self.capturing() { return; }
-        if self.parsed_exif { self.truncated = true; return; }
+        if !self.capturing() {
+            return;
+        }
+        if self.parsed_exif {
+            self.truncated = true;
+            return;
+        }
         self.parsed_exif = true;
         let raw = buf.strip_prefix(b"Exif\0\0").unwrap_or(buf);
         match exif::Reader::new().read_raw(raw.to_vec()) {
             Ok(data) => {
                 for field in data.fields() {
-                    if !self.capturing() { self.truncated = true; break; }
+                    if !self.capturing() {
+                        self.truncated = true;
+                        break;
+                    }
                     let value = match &field.value {
-                        exif::Value::Undefined(bytes, _) | exif::Value::Byte(bytes) =>
-                            format!("{} binary bytes", bytes.len()),
+                        exif::Value::Undefined(bytes, _) | exif::Value::Byte(bytes) => {
+                            format!("{} binary bytes", bytes.len())
+                        }
                         _ => field.display_value().with_unit(&data).to_string(),
                     };
                     self.row(&field.tag.to_string(), &value);
                 }
             }
-            Err(_) => self.row("EXIF", "Cannot display all fields. The block will be removed."),
+            Err(_) => self.row(
+                "EXIF",
+                "Cannot display all fields. The block will be removed.",
+            ),
         }
     }
 }
@@ -73,7 +98,9 @@ fn invalid(message: &'static str) -> io::Error {
 }
 
 fn require(condition: bool, message: &'static str) -> io::Result<()> {
-    if !condition { return Err(invalid(message)); }
+    if !condition {
+        return Err(invalid(message));
+    }
     Ok(())
 }
 
@@ -83,10 +110,15 @@ fn take<const N: usize>(r: &mut impl Read) -> io::Result<[u8; N]> {
     Ok(bytes)
 }
 
-fn byte(r: &mut impl Read) -> io::Result<u8> { Ok(take::<1>(r)?[0]) }
+fn byte(r: &mut impl Read) -> io::Result<u8> {
+    Ok(take::<1>(r)?[0])
+}
 
-fn pump(r: &mut impl BufRead, mut len: usize, mut write: impl FnMut(&[u8]) -> io::Result<()>)
-    -> io::Result<()> {
+fn pump(
+    r: &mut impl BufRead,
+    mut len: usize,
+    mut write: impl FnMut(&[u8]) -> io::Result<()>,
+) -> io::Result<()> {
     while len != 0 {
         let available = r.fill_buf()?;
         require(!available.is_empty(), "Truncated metadata or payload.")?;
@@ -107,21 +139,38 @@ fn sample(r: &mut impl BufRead, len: usize, capture: bool) -> io::Result<Vec<u8>
 }
 
 pub fn detect(bytes: &[u8; 12]) -> Option<&'static str> {
-    if bytes.starts_with(b"\xff\xd8\xff") { Some("JPEG") }
-    else if bytes.starts_with(b"\x89PNG\r\n\x1a\n") { Some("PNG") }
-    else if bytes.starts_with(b"RIFF") && &bytes[8..] == b"WEBP" { Some("WebP") }
-    else if bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a") { Some("GIF") }
-    else if bytes.starts_with(b"fLaC") { Some("FLAC") }
-    else { None }
+    if bytes.starts_with(b"\xff\xd8\xff") {
+        Some("JPEG")
+    } else if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        Some("PNG")
+    } else if bytes.starts_with(b"RIFF") && &bytes[8..] == b"WEBP" {
+        Some("WebP")
+    } else if bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a") {
+        Some("GIF")
+    } else if bytes.starts_with(b"fLaC") {
+        Some("FLAC")
+    } else {
+        None
+    }
 }
 
 /// Streams from offset zero into a fresh, empty output. The destination is
 /// uncommitted until this returns successfully and the caller syncs it.
-pub fn process<R: BufRead + Seek, W: Write + Seek>(r: &mut R, w: &mut W, preview: bool)
-    -> io::Result<Report> {
+pub fn process<R: BufRead + Seek, W: Write + Seek>(
+    r: &mut R,
+    w: &mut W,
+    preview: bool,
+) -> io::Result<Report> {
     let format = detect(&take::<12>(r)?).ok_or_else(|| invalid("Unsupported format."))?;
     r.rewind()?;
-    let mut info = Report { format, blocks: 0, rows: vec![], truncated: false, preview, parsed_exif: false };
+    let mut info = Report {
+        format,
+        blocks: 0,
+        rows: vec![],
+        truncated: false,
+        preview,
+        parsed_exif: false,
+    };
     match format {
         "JPEG" => jpeg::filter(r, w, &mut info)?,
         "PNG" => png::filter(r, w, &mut info)?,
@@ -130,6 +179,23 @@ pub fn process<R: BufRead + Seek, W: Write + Seek>(r: &mut R, w: &mut W, preview
         "FLAC" => flac::filter(r, w, &mut info)?,
         _ => unreachable!(),
     }
-    require(r.fill_buf()?.is_empty(), "Unexpected trailing content. Multi-image files are unsupported.")?;
+    require(
+        r.fill_buf()?.is_empty(),
+        "Unexpected trailing content. Multi-image files are unsupported.",
+    )?;
     Ok(info)
+}
+
+/// Discard the filtered stream, including any WebP size fixups, during preview.
+/// No output buffer or temporary file is needed.
+pub fn inspect(r: &mut (impl BufRead + Seek)) -> io::Result<Report> {
+    struct Discard;
+    impl Write for Discard {
+        fn write(&mut self, bytes: &[u8]) -> io::Result<usize> { Ok(bytes.len()) }
+        fn flush(&mut self) -> io::Result<()> { Ok(()) }
+    }
+    impl Seek for Discard {
+        fn seek(&mut self, _: SeekFrom) -> io::Result<u64> { Ok(0) }
+    }
+    process(r, &mut Discard, true)
 }

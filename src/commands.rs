@@ -42,8 +42,14 @@ impl State {
     fn run(&self, command: Command) -> Result<Reply, String> {
         match command {
             Command::Open { folder } => {
-                let paths = self.choose(if folder { Picker::Folder } else { Picker::Files })?;
-                if paths.is_empty() { return Ok(Reply::Message("Selection cancelled.".into())); }
+                let paths = self.choose(if folder {
+                    Picker::Folder
+                } else {
+                    Picker::Files
+                })?;
+                if paths.is_empty() {
+                    return Ok(Reply::Message("Selection cancelled.".into()));
+                }
                 let (items, skipped) = files::discover(paths, folder, &self.stop, &self.count)
                     .map_err(|e| e.to_string())?;
                 Ok(Reply::Opened(items, skipped))
@@ -54,11 +60,17 @@ impl State {
             Command::Save(items) => {
                 let picker = if items.len() == 1 {
                     Picker::Save(items[0].suggested_name())
-                } else { Picker::Destination };
+                } else {
+                    Picker::Destination
+                };
                 let Some(path) = self.choose(picker)?.pop() else {
                     return Ok(Reply::Message("Save cancelled.".into()));
                 };
-                let target = if items.len() == 1 { Target::File(path) } else { Target::Folder(path) };
+                let target = if items.len() == 1 {
+                    Target::File(path)
+                } else {
+                    Target::Folder(path)
+                };
                 Ok(self.process(items, target))
             }
             Command::Replace(items) => Ok(self.process(items, Target::Replace)),
@@ -66,11 +78,12 @@ impl State {
     }
 
     fn process(&self, items: Arc<Vec<Item>>, target: Target) -> Reply {
-        let mut updated = matches!(target, Target::Replace)
-            .then(|| items.as_ref().clone());
+        let mut updated = matches!(target, Target::Replace).then(|| items.as_ref().clone());
         let mut results = Vec::with_capacity(items.len());
         for (index, item) in items.iter().enumerate() {
-            if self.stop.load(Ordering::Relaxed) { break; }
+            if self.stop.load(Ordering::Relaxed) {
+                break;
+            }
             match files::clean(item, &target, &self.stop) {
                 Ok(saved) => {
                     if let (Some(list), Some(new)) = (&mut updated, saved.updated) {
@@ -105,26 +118,51 @@ impl Job {
             Command::Replace(_) => ("Replacing originals", true),
         };
         let thread = thread::spawn(move || runner.run(command).unwrap_or_else(Reply::Message));
-        Self { state, thread, description, writing }
+        Self {
+            state,
+            thread,
+            description,
+            writing,
+        }
     }
 
-    pub fn writing(&self) -> bool { self.writing }
-    pub fn completed(&self) -> usize { self.state.count.load(Ordering::Relaxed) }
-    pub fn finished(&self) -> bool { self.thread.is_finished() }
-    pub fn cancel(&self) { self.state.stop.store(true, Ordering::Relaxed); }
+    pub fn writing(&self) -> bool {
+        self.writing
+    }
+    pub fn completed(&self) -> usize {
+        self.state.count.load(Ordering::Relaxed)
+    }
+    pub fn finished(&self) -> bool {
+        self.thread.is_finished()
+    }
+    pub fn cancel(&self) {
+        self.state.stop.store(true, Ordering::Relaxed);
+    }
 
     pub fn cancellable(&self) -> bool {
         !self.state.choosing.load(Ordering::Relaxed) && !self.state.stop.load(Ordering::Relaxed)
     }
 
     pub fn status(&self, n: usize, total: usize) -> String {
-        if self.state.stop.load(Ordering::Relaxed) { return "Stopping…".into(); }
-        if self.state.choosing.load(Ordering::Relaxed) { return "Waiting for the file portal…".into(); }
-        if self.writing { return format!("{}   {n} / {total}", self.description); }
-        if n > 0 { format!("{}   {n}", self.description) } else { self.description.into() }
+        if self.state.stop.load(Ordering::Relaxed) {
+            return "Stopping…".into();
+        }
+        if self.state.choosing.load(Ordering::Relaxed) {
+            return "Waiting for the file portal…".into();
+        }
+        if self.writing {
+            return format!("{}   {n} / {total}", self.description);
+        }
+        if n > 0 {
+            format!("{}   {n}", self.description)
+        } else {
+            self.description.into()
+        }
     }
 
     pub fn join(self) -> Reply {
-        self.thread.join().unwrap_or_else(|_| Reply::Message("Worker stopped unexpectedly.".into()))
+        self.thread
+            .join()
+            .unwrap_or_else(|_| Reply::Message("Worker stopped unexpectedly.".into()))
     }
 }

@@ -19,16 +19,26 @@ fn caption(text: &str) -> RichText {
 }
 
 fn button(text: &str, fill: Color32) -> egui::Button<'_> {
-    let foreground = if fill == TEAL || fill == RED { Color32::WHITE } else { INK };
+    let foreground = if fill == TEAL || fill == RED {
+        Color32::WHITE
+    } else {
+        INK
+    };
     egui::Button::new(RichText::new(text).color(foreground).strong())
         .min_size(egui::vec2(80.0, 34.0))
         .corner_radius(7)
-        .stroke(Stroke::new(1.0, if fill == Color32::WHITE { LINE } else { fill }))
+        .stroke(Stroke::new(
+            1.0,
+            if fill == Color32::WHITE { LINE } else { fill },
+        ))
         .fill(fill)
 }
 
 fn panel(fill: Color32) -> Frame {
-    Frame::new().fill(fill).inner_margin(18).stroke(Stroke::new(1.0, LINE))
+    Frame::new()
+        .fill(fill)
+        .inner_margin(18)
+        .stroke(Stroke::new(1.0, LINE))
 }
 
 // A label with a cut corner and a punched hole. No font or texture asset needed.
@@ -37,11 +47,19 @@ fn logo(ui: &mut Ui, size: f32) {
     let p = |x, y| r.min + egui::vec2(x, y) * size;
     ui.painter().rect_filled(r, size * 0.25, TEAL);
     ui.painter().add(egui::Shape::convex_polygon(
-        vec![p(0.20, 0.47), p(0.46, 0.21), p(0.78, 0.21), p(0.78, 0.53),
-             p(0.52, 0.79), p(0.20, 0.47)],
-        MINT, Stroke::NONE,
+        vec![
+            p(0.20, 0.47),
+            p(0.46, 0.21),
+            p(0.78, 0.21),
+            p(0.78, 0.53),
+            p(0.52, 0.79),
+            p(0.20, 0.47),
+        ],
+        MINT,
+        Stroke::NONE,
     ));
-    ui.painter().circle_filled(p(0.63, 0.36), size * 0.061, TEAL);
+    ui.painter()
+        .circle_filled(p(0.63, 0.36), size * 0.061, TEAL);
 }
 
 pub struct App {
@@ -69,9 +87,16 @@ impl App {
             style.spacing.button_padding = egui::vec2(13.0, 6.0);
         });
         Self {
-            files: Arc::default(), results: Vec::new(), selected: 0, preview: None,
-            message: "Ready".into(), job: None, checked: Instant::now(),
-            progress: 0, confirm: false, closing: false,
+            files: Arc::default(),
+            results: Vec::new(),
+            selected: 0,
+            preview: None,
+            message: "Ready".into(),
+            job: None,
+            checked: Instant::now(),
+            progress: 0,
+            confirm: false,
+            closing: false,
         }
     }
 
@@ -104,8 +129,11 @@ impl App {
             }
             Reply::Finished(results, replaced) => {
                 let count = results.iter().filter(|r| r.is_ok()).count();
-                self.message = format!("{count} done  ·  {} failed  ·  {} pending",
-                    results.len() - count, self.files.len() - results.len());
+                self.message = format!(
+                    "{count} done  ·  {} failed  ·  {} pending",
+                    results.len() - count,
+                    self.files.len() - results.len()
+                );
                 self.results = results;
                 if let Some(updated) = replaced {
                     self.files = Arc::new(updated);
@@ -131,98 +159,124 @@ impl App {
     }
 
     fn header(&mut self, ctx: &egui::Context) {
-        egui::TopBottomPanel::top("header").frame(panel(Color32::WHITE)).show(ctx, |ui| {
-            ui.horizontal(|ui| {
-                logo(ui, 36.0);
-                ui.label(RichText::new("ClearTag").strong().size(23.0));
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    ui.add_enabled_ui(self.job.is_none(), |ui| {
-                        if ui.add(button("Open folder", Color32::WHITE)).clicked() {
-                            self.start(Command::Open { folder: true });
-                        }
-                        if ui.add(button("Open files", MINT)).clicked() {
-                            self.start(Command::Open { folder: false });
-                        }
-                        if !self.files.is_empty() && ui.button("Clear").clicked() {
-                            self.finish(Reply::Opened(Vec::new(), 0));
-                            self.message = "Ready".into();
-                        }
+        egui::TopBottomPanel::top("header")
+            .frame(panel(Color32::WHITE))
+            .show(ctx, |ui| {
+                ui.horizontal(|ui| {
+                    logo(ui, 36.0);
+                    ui.label(RichText::new("ClearTag").strong().size(23.0));
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.add_enabled_ui(self.job.is_none(), |ui| {
+                            if ui.add(button("Open folder", Color32::WHITE)).clicked() {
+                                self.start(Command::Open { folder: true });
+                            }
+                            if ui.add(button("Open files", MINT)).clicked() {
+                                self.start(Command::Open { folder: false });
+                            }
+                            if !self.files.is_empty() && ui.button("Clear").clicked() {
+                                self.finish(Reply::Opened(Vec::new(), 0));
+                                self.message = "Ready".into();
+                            }
+                        });
                     });
                 });
             });
-        });
     }
 
     fn footer(&mut self, ctx: &egui::Context) {
-        egui::TopBottomPanel::bottom("actions").frame(panel(Color32::WHITE)).show(ctx, |ui| {
-            if let Some(job) = &self.job {
-                ui.horizontal(|ui| {
-                    if job.cancellable() && ui.add(button("Cancel", Color32::WHITE)).clicked() {
-                        job.cancel();
-                    }
-                    ui.label(job.status(self.progress, self.files.len()));
-                });
-                if job.writing() {
-                    let fraction = self.progress as f32 / self.files.len().max(1) as f32;
-                    ui.add(egui::ProgressBar::new(fraction).fill(TEAL).animate(false));
-                }
-            } else {
-                ui.horizontal(|ui| {
-                    ui.add_enabled_ui(!self.files.is_empty(), |ui| {
-                        if ui.add(button("Save clean copies", TEAL)).clicked() {
-                            self.start(Command::Save(self.files.clone()));
+        egui::TopBottomPanel::bottom("actions")
+            .frame(panel(Color32::WHITE))
+            .show(ctx, |ui| {
+                if let Some(job) = &self.job {
+                    ui.horizontal(|ui| {
+                        if job.cancellable() && ui.add(button("Cancel", Color32::WHITE)).clicked() {
+                            job.cancel();
                         }
-                        if ui.add(button("Replace originals…", Color32::WHITE)).clicked() {
-                            self.confirm = true;
-                        }
+                        ui.label(job.status(self.progress, self.files.len()));
                     });
-                    ui.add(egui::Label::new(RichText::new(&self.message).color(MUTED))
-                        .wrap());
-                });
-            }
-        });
+                    if job.writing() {
+                        let fraction = self.progress as f32 / self.files.len().max(1) as f32;
+                        ui.add(egui::ProgressBar::new(fraction).fill(TEAL).animate(false));
+                    }
+                } else {
+                    ui.horizontal(|ui| {
+                        ui.add_enabled_ui(!self.files.is_empty(), |ui| {
+                            if ui.add(button("Save clean copies", TEAL)).clicked() {
+                                self.start(Command::Save(self.files.clone()));
+                            }
+                            if ui
+                                .add(button("Replace originals…", Color32::WHITE))
+                                .clicked()
+                            {
+                                self.confirm = true;
+                            }
+                        });
+                        ui.add(egui::Label::new(RichText::new(&self.message).color(MUTED)).wrap());
+                    });
+                }
+            });
     }
 
     fn details(&self, ctx: &egui::Context) {
-        egui::SidePanel::right("metadata").resizable(true)
-            .default_width(330.0).width_range(270.0..=430.0)
-            .frame(panel(Color32::WHITE)).show(ctx, |ui| {
+        egui::SidePanel::right("metadata")
+            .resizable(true)
+            .default_width(330.0)
+            .width_range(270.0..=430.0)
+            .frame(panel(Color32::WHITE))
+            .show(ctx, |ui| {
                 ui.heading("Current metadata");
                 ui.add_space(6.0);
                 let Some(item) = self.files.get(self.selected) else {
-                    ui.label(RichText::new("Select a file to see its embedded tags here.").color(MUTED));
+                    ui.label(
+                        RichText::new("Select a file to see its embedded tags here.").color(MUTED),
+                    );
                     return;
                 };
-                egui::ScrollArea::vertical().id_salt("tags")
-                    .auto_shrink([false, false]).show(ui, |ui| {
-                    ui.strong(item.label());
-                    ui.label(RichText::new(format!("{} bytes", item.size())).color(MUTED));
-                    if let Some(result) = self.results.get(self.selected) {
-                        match result {
-                            Ok(note) => { ui.colored_label(TEAL, note); }
-                            Err(note) => { ui.colored_label(RED, note); }
-                        }
-                    }
-                    ui.separator();
-                    match &self.preview {
-                        None => { ui.label("Reading tags…"); }
-                        Some(Err(e)) => { ui.colored_label(RED, e); }
-                        Some(Ok(report)) => {
-                            ui.label(caption(&format!("{}   /   {} removable blocks", report.format, report.blocks)));
-                            if report.blocks == 0 {
-                                ui.colored_label(TEAL, "No targeted metadata found.");
-                            }
-                            for (field, value) in &report.rows {
-                                ui.add_space(3.0);
-                                ui.label(caption(field));
-                                ui.add(egui::Label::new(value).wrap().selectable(true));
-                            }
-                            if report.truncated {
-                                ui.label("Preview limited. All targeted blocks will be removed.");
+                egui::ScrollArea::vertical()
+                    .id_salt("tags")
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| {
+                        ui.strong(item.label());
+                        ui.label(RichText::new(format!("{} bytes", item.size())).color(MUTED));
+                        if let Some(result) = self.results.get(self.selected) {
+                            match result {
+                                Ok(note) => {
+                                    ui.colored_label(TEAL, note);
+                                }
+                                Err(note) => {
+                                    ui.colored_label(RED, note);
+                                }
                             }
                         }
-                    }
-                });
+                        ui.separator();
+                        match &self.preview {
+                            None => {
+                                ui.label("Reading tags…");
+                            }
+                            Some(Err(e)) => {
+                                ui.colored_label(RED, e);
+                            }
+                            Some(Ok(report)) => {
+                                ui.label(caption(&format!(
+                                    "{}   /   {} removable blocks",
+                                    report.format, report.blocks
+                                )));
+                                if report.blocks == 0 {
+                                    ui.colored_label(TEAL, "No targeted metadata found.");
+                                }
+                                for (field, value) in &report.rows {
+                                    ui.add_space(3.0);
+                                    ui.label(caption(field));
+                                    ui.add(egui::Label::new(value).wrap().selectable(true));
+                                }
+                                if report.truncated {
+                                    ui.label(
+                                        "Preview limited. All targeted blocks will be removed.",
+                                    );
+                                }
+                            }
+                        }
+                    });
             });
     }
 
@@ -296,7 +350,9 @@ impl App {
                 }
             });
         });
-        if response.should_close() { self.confirm = false; }
+        if response.should_close() {
+            self.confirm = false;
+        }
     }
 }
 
@@ -319,6 +375,8 @@ impl eframe::App for App {
         self.footer(ctx);
         self.details(ctx);
         self.queue(ctx);
-        if self.confirm { self.confirm_edit(ctx); }
+        if self.confirm {
+            self.confirm_edit(ctx);
+        }
     }
 }
