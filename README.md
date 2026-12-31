@@ -32,7 +32,7 @@ Cancel stops pending work. Completed files stay saved. Select a failed row for d
 
 ## Coverage
 
-The app recognizes these 59 formats. Unsupported variants can appear in the list and will return an error when inspected or cleaned.
+The app recognizes these 73 formats. Unsupported variants can appear in the list and will return an error when inspected or cleaned.
 
 | Input | Removed | Preserved or declined |
 | --- | --- | --- |
@@ -69,7 +69,16 @@ The app recognizes these 59 formats. Unsupported variants can appear in the list
 | JAR, APK, CBZ | ZIP comments, extra fields and modification times | Does not edit manifests or `ComicInfo.xml`. A `.cbr` file that is a ZIP is cleaned the same way. RAR is declined. |
 | bzip2, xz | None. These streams have no filename or time field | The header is checked and the compressed bytes are copied. They are not decompressed. |
 | Zstd | Skippable frames | Compressed frames are copied without decompression. |
-| MP4 | `udta`, `meta` and XMP `uuid` boxes, plus creation and modification times | Boxes become `free` so sample offsets stay valid. HEIF and AVIF are declined. Samples are not decoded. |
+| MP4, MOV, M4A | `udta`, `meta` and XMP `uuid` boxes, plus creation and modification times | Boxes become `free` so sample offsets stay valid. Protected `M4P` is refused. Samples are not decoded. |
+| PDF | Document info and catalog XMP | Rewrites the file. Encrypted and signed PDFs are refused. Page content stays. |
+| TIFF, DNG | Identifying tags, GPS and selected EXIF values | Tag entries and pixel offsets stay. BigTIFF is refused. |
+| JPEG XL | Exif, XML and JUMBF boxes, including brob-wrapped copies | Codestream boxes stay at the same offsets. Raw codestreams are copied. |
+| HEIC, AVIF | EXIF, XMP and XML items, plus `udta` and XMP boxes | The `meta` box and image items stay. Malformed item locations are refused. |
+| MKV, WebM | Titles, writing tools, tags, attachment names and covers, chapter names and dates | Clusters are copied. A parent CRC-32 is recomputed when its contents change. |
+| AAC | Leading ID3 and trailing ID3v1 or APE tags | ADTS frames are copied. |
+| WOFF | Copyright, designer and similar name IDs, plus metadata and private blocks | Family, subfamily and the other font tables stay. |
+| WOFF2 | Metadata and private blocks | Name tables stay compressed and are not rewritten. |
+| SQLite | `user_version` and `application_id` | Pages, schema and rows stay. |
 | ISO 9660 | Volume, publisher, preparer, application and file-id fields, and the four volume dates | Primary and Joliet descriptors only. File names, directory records and the Joliet escape bytes stay. |
 | DOC, XLS, PPT | Summary property streams and directory timestamps | The document stream is copied. Property streams keep their length. Other compound files are declined. |
 | SHA256 | `#` comment lines | Hash lines are copied unchanged. |

@@ -1,15 +1,19 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Streaming container filters. Preview and cleaning share the same rules.
+mod aac;
 mod archive;
 mod audio;
 mod bmp;
 mod compress;
+mod ebml;
 mod flac;
 mod gif;
 mod gzip;
+mod heif;
 mod ico;
 mod iso;
 mod jpeg;
+mod jxl;
 mod markup;
 mod midi;
 mod mp3;
@@ -18,12 +22,16 @@ mod netpbm;
 mod office;
 mod ogg;
 mod ole;
+mod pdf;
 mod png;
 mod rtf;
 mod sealed;
+mod sqlite;
 mod tar;
 mod tga;
+mod tiff;
 mod webp;
+mod woff;
 
 use crate::plain;
 use std::io::{self, BufRead, Read, Seek, SeekFrom, Write};
@@ -171,6 +179,9 @@ pub fn sniff(r: &mut (impl Read + Seek)) -> io::Result<Option<&'static str>> {
         if kind == "MBOX" && markup::confirms_patch(r)? {
             return Ok(Some("Patch"));
         }
+        if kind == "MP3" && aac::confirm(r)? {
+            return Ok(Some("AAC"));
+        }
         return Ok(Some(kind));
     }
     if tga::matches(r)? {
@@ -211,6 +222,8 @@ pub fn detect(bytes: &[u8]) -> Option<&'static str> {
         Some("AIFF")
     } else if bytes.starts_with(b"FORM") && bytes.get(8..12) == Some(b"AIFC") {
         Some("AIFC")
+    } else if aac::prefix(bytes) {
+        Some("AAC")
     } else if bytes.starts_with(b"ID3")
         || bytes.first() == Some(&0xff) && bytes.get(1).is_some_and(|b| b & 0xe6 == 0xe2)
     {
@@ -227,6 +240,20 @@ pub fn detect(bytes: &[u8]) -> Option<&'static str> {
         || bytes.len() >= 4 && bytes[1..4] == *b"\x2a\x4d\x18" && (0x50..0x60).contains(&bytes[0])
     {
         Some("Zstd")
+    } else if pdf::prefix(bytes) {
+        Some("PDF")
+    } else if sqlite::prefix(bytes) {
+        Some("SQLite")
+    } else if tiff::prefix(bytes) {
+        Some("TIFF")
+    } else if ebml::prefix(bytes) {
+        Some("MKV")
+    } else if jxl::prefix(bytes) {
+        Some("JXL")
+    } else if let Some(kind) = woff::prefix(bytes) {
+        Some(kind)
+    } else if let Some(kind) = heif::prefix(bytes) {
+        Some(kind)
     } else if mp4::prefix(bytes) {
         Some("MP4")
     } else if ole::prefix(bytes) {
@@ -298,6 +325,14 @@ pub fn process<R: BufRead + Seek, W: Write + Seek>(
         "RSS" | "Atom" => markup::feed(r, w, &mut info)?,
         "Debian" => markup::debian(r, w, &mut info)?,
         "MP4" => mp4::filter(r, w, &mut info)?,
+        "PDF" => pdf::filter(r, w, &mut info)?,
+        "SQLite" => sqlite::filter(r, w, &mut info)?,
+        "TIFF" => tiff::filter(r, w, &mut info)?,
+        "JXL" => jxl::filter(r, w, &mut info)?,
+        "WOFF" | "WOFF2" => woff::filter(r, w, &mut info)?,
+        "HEIC" | "AVIF" => heif::filter(r, w, &mut info)?,
+        "MKV" => ebml::filter(r, w, &mut info)?,
+        "AAC" => aac::filter(r, w, &mut info)?,
         "ISO" => iso::filter(r, w, &mut info)?,
         "OLE" => ole::filter(r, w, &mut info)?,
         "SHA256" => markup::sha256(r, w, &mut info)?,

@@ -19,6 +19,8 @@
 | [crc32fast 1.5.0](https://docs.rs/crc32fast/1.5.0/crc32fast/) | Verify PNG checksums while streaming each chunk | Check dropped chunks too. |
 | [zip 9.0.5](https://docs.rs/zip/9.0.5/) | Read and rewrite ZIP containers, including Office packages | Stored and Deflate entries only, without extraction to disk. |
 | [quick-xml 0.41.0](https://docs.rs/quick-xml/0.41.0/) | Read property fields and identify OpenDocument encryption markers | Bound XML size and depth, reject DTDs and reuse the existing dependency version. |
+| [lopdf 0.48.0](https://docs.rs/lopdf/0.48.0/) | Remove PDF document info and catalog XMP | Default features disabled. Refuse encrypted and signed files. Copy the original when nothing is removed. Cap input at 32 MiB. |
+| [flate2 1.1.11](https://docs.rs/flate2/1.1.11/) | Inflate and deflate WOFF name tables | `zlib-rs` only. WOFF2 name tables stay compressed. |
 
 [Cargo.lock](Cargo.lock) pins transitive dependencies. Rust's standard library supplies the worker thread, atomics, bounded buffering and path handling. The project forbids unsafe code in its own crates. The runtime supplies Wayland and Mesa. No external tag-removal executables are invoked.
 
@@ -38,13 +40,13 @@
 
 ## Candidates for later formats
 
-These libraries are research candidates. They are not included in the build.
+PDF is cleaned with lopdf. MP4, MOV and M4A use the local box walker rather than mp4ameta, so a metadata edit cannot move sample offsets. TIFF, JPEG XL, HEIC, AVIF, Matroska, WebM, AAC, WOFF and SQLite use the same local parsers.
+
+Lofty is still research only and is not included in the build.
 
 | Priority | Candidate | Before enabling writes |
 | --- | --- | --- |
 | More audio variants | [Lofty](https://docs.rs/lofty/) | Account for multiple tag families, album art, prefixes and trailers. Compare decoded sound and seek behavior. |
-| PDF | [lopdf](https://docs.rs/lopdf/) | Remove document and XMP metadata, rewrite revisions and verify render equivalence. Reject encrypted or signed documents until safe. |
-| MP4 and M4A | [mp4ameta](https://docs.rs/mp4ameta/) | Map location, timed tracks, artwork and private atoms. Verify track offsets and playback. |
 
 Each addition needs a supported subset, size and memory limits, exact removal tests, a second clean pass, and an explicit refusal path for variants the app cannot safely rewrite.
 

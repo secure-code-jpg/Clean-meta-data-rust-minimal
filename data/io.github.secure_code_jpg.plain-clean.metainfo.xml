@@ -8,7 +8,7 @@
   <developer id="io.github.secure_code_jpg"><name>secure-code-jpg</name></developer>
   <description>
     <p>Open files or a folder through the desktop portal and inspect embedded tags in the side panel. Save clean copies or confirm replacement of the originals.</p>
-    <p>plain-clean cleans image and audio tags without re-encoding the media. It also clears standard Office and OpenDocument properties, legacy Office summaries, MP4 user-data, ISO 9660 volume names, and selected fields in RTF, HTML, SVG, email, calendars, feeds, patches, shell scripts, ZIP-based packages and compressed streams. Flatpak bundles and KeePass databases are recognized and declined.</p>
+    <p>plain-clean cleans image and audio tags without re-encoding the media. It also clears standard Office and OpenDocument properties, legacy Office summaries, MP4, MOV and M4A user-data, PDF info and XMP, TIFF and DNG tags, JPEG XL, HEIC and AVIF metadata, Matroska and WebM tags, AAC ID3, WOFF names, SQLite header ids, ISO 9660 volume names, and selected fields in RTF, HTML, SVG, email, calendars, feeds, patches, shell scripts, ZIP-based packages and compressed streams. Flatpak bundles and KeePass databases are recognized and declined.</p>
   </description>
   <launchable type="desktop-id">io.github.secure_code_jpg.plain-clean.desktop</launchable>
   <url type="homepage">https://github.com/secure-code-jpg/Clean-meta-data-rust-minimal</url>

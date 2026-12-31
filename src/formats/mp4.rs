@@ -27,7 +27,7 @@ pub(super) fn prefix(bytes: &[u8]) -> bool {
     !brands.windows(4).any(|brand| {
         matches!(
             brand,
-            b"heic" | b"heix" | b"hevc" | b"hevx" | b"mif1" | b"msf1" | b"avif" | b"avis"
+            b"heic" | b"heix" | b"hevc" | b"hevx" | b"mif1" | b"msf1" | b"avif" | b"avis" | b"M4P "
         )
     })
 }
@@ -198,6 +198,37 @@ fn copy_span(r: &mut (impl Read + Seek), w: &mut impl Write, from: u64, to: u64)
     Ok(())
 }
 
+fn label(r: &mut (impl Read + Seek)) -> io::Result<&'static str> {
+    let mut head = [0u8; 8];
+    read_at(r, 0, &mut head)?;
+    let size = u32::from_be_bytes([head[0], head[1], head[2], head[3]]) as usize;
+    require((16..=4096).contains(&size), "Unsupported MP4 header.")?;
+    let mut brands = vec![0u8; size - 8];
+    read_at(r, 8, &mut brands)?;
+    let mut saw_mov = false;
+    let mut saw_m4a = false;
+    let mut at = 0usize;
+    while at + 4 <= brands.len() {
+        if at == 4 {
+            at = 8;
+            continue;
+        }
+        match &brands[at..at + 4] {
+            b"qt  " => saw_mov = true,
+            b"M4A " | b"M4B " => saw_m4a = true,
+            _ => {}
+        }
+        at += 4;
+    }
+    Ok(if saw_mov {
+        "MOV"
+    } else if saw_m4a {
+        "M4A"
+    } else {
+        "MP4"
+    })
+}
+
 fn write_zeros(w: &mut impl Write, mut n: u64) -> io::Result<()> {
     let buf = [0u8; 8192];
     while n > 0 {
@@ -215,7 +246,7 @@ pub(super) fn filter(
 ) -> io::Result<()> {
     let size = r.seek(SeekFrom::End(0))?;
     require((16..=MAX_FILE).contains(&size), "Unsupported MP4 size.")?;
-    info.format = "MP4";
+    info.format = label(r)?;
     let mut edits = Vec::new();
     let mut boxes = 0usize;
     walk(r, 0, size, 0, &mut boxes, &mut edits, info)?;
