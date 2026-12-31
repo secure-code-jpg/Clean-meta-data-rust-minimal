@@ -42,8 +42,8 @@ impl State {
     }
 
     fn discover(&self, paths: Vec<PathBuf>, folder: bool) -> Result<Reply, String> {
-        let (items, skipped) = files::discover(paths, folder, &self.stop, &self.count)
-            .map_err(|e| e.to_string())?;
+        let (items, skipped) =
+            files::discover(paths, folder, &self.stop, &self.count).map_err(|e| e.to_string())?;
         Ok(Reply::Opened(items, skipped))
     }
 
