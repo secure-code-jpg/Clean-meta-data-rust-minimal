@@ -533,6 +533,12 @@ fn package(kind: &str, extra: Option<&str>) -> Vec<u8> {
         let suffix = match kind {
             "ODT" => "text",
             "ODS" => "spreadsheet",
+            "ODP" => "presentation",
+            "ODG" => "graphics",
+            "ODF" => "formula",
+            "ODC" => "chart",
+            "ODI" => "image",
+            "ODM" => "text-master",
             _ => "presentation",
         };
         add(
@@ -577,7 +583,9 @@ fn package(kind: &str, extra: Option<&str>) -> Vec<u8> {
 #[test]
 fn all_office_properties_cleaned_without_changing_content() {
     use std::io::Read;
-    for kind in ["DOCX", "XLSX", "PPTX", "ODT", "ODS", "ODP"] {
+    for kind in [
+        "DOCX", "XLSX", "PPTX", "ODT", "ODS", "ODP", "ODG", "ODF", "ODC", "ODI", "ODM",
+    ] {
         let data = package(kind, None);
         let preview = plain_clean::formats::inspect(&mut Cursor::new(&data)).unwrap();
         assert!(preview

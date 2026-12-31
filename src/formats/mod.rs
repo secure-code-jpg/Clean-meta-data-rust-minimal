@@ -5,6 +5,7 @@ mod archive;
 mod audio;
 mod bmp;
 mod compress;
+mod docs;
 mod ebml;
 mod flac;
 mod gif;
@@ -15,6 +16,7 @@ mod iso;
 mod jpeg;
 mod jxl;
 mod markup;
+mod media;
 mod midi;
 mod mp3;
 mod mp4;
@@ -27,6 +29,7 @@ mod png;
 mod rtf;
 mod sealed;
 mod sqlite;
+mod still;
 mod tar;
 mod tga;
 mod tiff;
@@ -244,8 +247,8 @@ pub fn detect(bytes: &[u8]) -> Option<&'static str> {
         Some("PDF")
     } else if sqlite::prefix(bytes) {
         Some("SQLite")
-    } else if tiff::prefix(bytes) {
-        Some("TIFF")
+    } else if let Some(kind) = tiff::kind(bytes) {
+        Some(kind)
     } else if ebml::prefix(bytes) {
         Some("MKV")
     } else if jxl::prefix(bytes) {
@@ -254,6 +257,8 @@ pub fn detect(bytes: &[u8]) -> Option<&'static str> {
         Some(kind)
     } else if let Some(kind) = heif::prefix(bytes) {
         Some(kind)
+    } else if media::cr3(bytes) {
+        Some("CR3")
     } else if mp4::prefix(bytes) {
         Some("MP4")
     } else if ole::prefix(bytes) {
@@ -262,6 +267,12 @@ pub fn detect(bytes: &[u8]) -> Option<&'static str> {
         Some("KDBX")
     } else if sealed::flatpak(bytes) {
         Some("Flatpak")
+    } else if let Some(kind) = still::kind(bytes) {
+        Some(kind)
+    } else if let Some(kind) = media::kind(bytes) {
+        Some(kind)
+    } else if let Some(kind) = docs::kind(bytes) {
+        Some(kind)
     } else if bytes.len() >= 3 && bytes[0] == b'P' && bytes[2].is_ascii_whitespace() {
         match bytes[1] {
             b'1' | b'4' => Some("PBM"),
@@ -327,7 +338,9 @@ pub fn process<R: BufRead + Seek, W: Write + Seek>(
         "MP4" => mp4::filter(r, w, &mut info)?,
         "PDF" => pdf::filter(r, w, &mut info)?,
         "SQLite" => sqlite::filter(r, w, &mut info)?,
-        "TIFF" => tiff::filter(r, w, &mut info)?,
+        "TIFF" | "CR2" | "NEF" | "ARW" | "ORF" | "RW2" | "PEF" | "SRW" => {
+            tiff::filter(r, w, &mut info)?
+        }
         "JXL" => jxl::filter(r, w, &mut info)?,
         "WOFF" | "WOFF2" => woff::filter(r, w, &mut info)?,
         "HEIC" | "AVIF" => heif::filter(r, w, &mut info)?,
@@ -340,6 +353,13 @@ pub fn process<R: BufRead + Seek, W: Write + Seek>(
         "Shell" => markup::shell(r, w, &mut info)?,
         "TXT" => markup::txt(r, w, &mut info)?,
         "OBF" => markup::obf(r, w, &mut info)?,
+        "PSD" | "PSB" | "XCF" | "HDR" | "PFM" | "XPM" | "XBM" | "JP2" | "FITS" | "ILBM"
+        | "8SVX" | "RAF" => still::filter(r, w, &mut info)?,
+        "CR3" | "AVI" | "CAF" | "DSF" | "DFF" | "MOD" | "XM" | "S3M" | "IT" | "SWF" => {
+            media::filter(r, w, &mut info)?
+        }
+        "PS" | "ASS" | "VTT" | "LRC" | "OPML" | "GPX" | "FB2" | "ABW" | "DAE" | "PLY" | "GLTF"
+        | "GLB" | "MOBI" | "Torrent" | "AR" | "CPIO" => docs::filter(r, w, &mut info)?,
         "KDBX" => {
             sealed::refuse("KeePass databases authenticate their header and cannot be rewritten.")?
         }

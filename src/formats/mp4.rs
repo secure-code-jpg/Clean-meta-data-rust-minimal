@@ -27,7 +27,16 @@ pub(super) fn prefix(bytes: &[u8]) -> bool {
     !brands.windows(4).any(|brand| {
         matches!(
             brand,
-            b"heic" | b"heix" | b"hevc" | b"hevx" | b"mif1" | b"msf1" | b"avif" | b"avis" | b"M4P "
+            b"heic"
+                | b"heix"
+                | b"hevc"
+                | b"hevx"
+                | b"mif1"
+                | b"msf1"
+                | b"avif"
+                | b"avis"
+                | b"M4P "
+                | b"crx "
         )
     })
 }

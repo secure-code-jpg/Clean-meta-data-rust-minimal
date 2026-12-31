@@ -5,9 +5,9 @@
 - Dark-only Rust and egui window with a virtualized file list, a current metadata sidebar and cancellable work.
 - File manager **Open With** support for one or more files using Flatpak document forwarding.
 - Portal-only selection, recursive folder scanning, save-copy and confirmed replacement commands.
-- Documents include DOCX, XLSX, PPTX, ODT, ODS, ODP, DOC, XLS, PPT, PDF, RTF, HTML, EML, MBOX, ICS, vCard, RSS, Atom, Debian control text, patches, shell scripts, checksum notes, plain text and Open Board files.
-- Audio includes native FLAC, AU, WAV, AIFF, AIFC, MP3, AAC, MIDI, Ogg Opus and Ogg Vorbis.
-- Images include JPEG, PNG, still and animated WebP, GIF, BMP, ICO, CUR, TGA, TIFF, DNG, JPEG XL, HEIC, AVIF, SVG, PBM, PGM, PPM and PAM.
+- Documents include DOCX, XLSX, PPTX, ODT, ODS, ODP, ODG, ODF, ODC, ODI, ODM, DOC, XLS, PPT, PDF, RTF, HTML, EML, MBOX, ICS, vCard, RSS, Atom, Debian control text, patches, shell scripts, checksum notes, plain text, Open Board files, PostScript, subtitles, lyrics, OPML, GPX, FictionBook, AbiWord, COLLADA, PLY, glTF, MOBI, torrents, ar and cpio.
+- Images include JPEG, PNG, still and animated WebP, GIF, BMP, ICO, CUR, TGA, TIFF, DNG, camera RAW, RAF, JPEG XL, HEIC, AVIF, JPEG 2000, PSD, XCF, HDR, PFM, XPM, XBM, FITS, ILBM, SVG, PBM, PGM, PPM and PAM.
+- Audio includes native FLAC, AU, WAV, AIFF, AIFC, MP3, AAC, MIDI, Ogg Opus, Ogg Vorbis, CAF, DSF, DSDIFF and MOD, XM, S3M and IT titles. AVI and SWF are included with the containers.
 - ZIP, EPUB, JAR, APK and CBZ have container timestamps and comments removed. EPUB also drops selected OPF properties. Gzip, bzip2, xz, zstd and ustar are handled without unpacking their payloads. MP4, MOV and M4A user-data boxes are cleared in place. Matroska and WebM tags are blanked without entering clusters. ISO 9660 volume names are blanked. WOFF names and SQLite header ids are cleared. Flatpak bundles and KeePass databases are recognized and declined.
 - Automated media and file-safety tests, locked dependencies, desktop metadata and Wayland-only Flatpak packaging.
 
@@ -19,4 +19,4 @@ See [Linux checks](https://github.com/secure-code-jpg/Clean-meta-data-rust-minim
 
 - Exercise real GNOME and KDE portal backends with writable and read-only selections.
 - Expand unusual photo and audio fixtures. Keep multi-picture JPEG and FLAC cue sheets disabled until their contents can be preserved.
-- Evaluate [candidate libraries](PLAN.md) before taking on more audio tag families. PDF, TIFF, JPEG XL, HEIC, AVIF, Matroska, AAC, WOFF and SQLite now have a bounded cleaner.
+- Evaluate [candidate libraries](PLAN.md) before taking on more audio tag families. The formats added after SQLite are local parsers. No new crate was added for them.

@@ -163,9 +163,14 @@ pub(super) fn filter(
         )?;
         first.take(128).read_to_end(&mut mime)?;
         match mime.as_slice() {
+            b"application/vnd.oasis.opendocument.text-master" => "ODM",
             b"application/vnd.oasis.opendocument.text" => "ODT",
             b"application/vnd.oasis.opendocument.spreadsheet" => "ODS",
             b"application/vnd.oasis.opendocument.presentation" => "ODP",
+            b"application/vnd.oasis.opendocument.graphics" => "ODG",
+            b"application/vnd.oasis.opendocument.formula" => "ODF",
+            b"application/vnd.oasis.opendocument.chart" => "ODC",
+            b"application/vnd.oasis.opendocument.image" => "ODI",
             _ => return Err(bad()),
         }
     } else {

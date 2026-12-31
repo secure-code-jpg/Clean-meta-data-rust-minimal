@@ -32,7 +32,7 @@ Cancel stops pending work. Completed files stay saved. Select a failed row for d
 
 ## Coverage
 
-The app recognizes these 73 formats. Unsupported variants can appear in the list and will return an error when inspected or cleaned.
+The app recognizes these 126 formats. Unsupported variants can appear in the list and will return an error when inspected or cleaned.
 
 | Input | Removed | Preserved or declined |
 | --- | --- | --- |
@@ -48,7 +48,7 @@ The app recognizes these 73 formats. Unsupported variants can appear in the list
 | MP3 | Leading ID3v2 tags, trailing ID3v1 and APE tags | Checks each MPEG Layer III frame. Rejects unrecognized trailers and free-format streams. |
 | Ogg Opus, Ogg Vorbis | Vendor, comments and pictures in the comment packet | Uses empty fields and zero padding to preserve page offsets. Checks page CRCs. Rejects chained and multiplexed streams. |
 | DOCX, XLSX, PPTX | Standard core, app and custom properties in `docProps/` | Preserves other package contents. Resets ZIP entry timestamps when repacking. |
-| ODT, ODS, ODP | Properties in `meta.xml` | Preserves the document content, styles and embedded objects. |
+| ODT, ODS, ODP, ODG, ODF, ODC, ODI, ODM | Properties in `meta.xml` | Preserves the document content, styles and embedded objects. |
 | BMP | Resolution fields, an embedded ICC profile that does not overlap the pixels, and trailing bytes | Uncompressed and bitfield bitmaps only. Pixels are copied. |
 | ICO, CUR | Metadata chunks inside embedded PNG images | Rebuilds the directory when a PNG shrinks. Bitmap images inside the icon are copied. |
 | TGA | Image identifier, extension area, developer data and footer pointers | Requires a Truevision footer. Keeps the image, colormap and footer signature. |
@@ -72,6 +72,37 @@ The app recognizes these 73 formats. Unsupported variants can appear in the list
 | MP4, MOV, M4A | `udta`, `meta` and XMP `uuid` boxes, plus creation and modification times | Boxes become `free` so sample offsets stay valid. Protected `M4P` is refused. Samples are not decoded. |
 | PDF | Document info and catalog XMP | Rewrites the file. Encrypted and signed PDFs are refused. Page content stays. |
 | TIFF, DNG | Identifying tags, GPS and selected EXIF values | Tag entries and pixel offsets stay. BigTIFF is refused. |
+| CR2, NEF, ARW, ORF, RW2, PEF, SRW | The same identifying TIFF values | Pixel offsets stay. The camera label remains when the brand bytes are not one of those values. |
+| RAF | The camera id, and APP1, APP2, APP13 and comment data in the embedded JPEG | Sensor bytes stay. |
+| CR3 | `udta` and XMP `uuid` boxes, plus creation and modification times | The `meta` box and samples stay at the same offsets. |
+| PSD, PSB | IPTC, XMP, EXIF, thumbnail, caption and similar image resources | Pixel and layer sections stay. |
+| XCF | Tattoo and parasite properties | Other properties and pixels stay. |
+| HDR, PFM | Header comments, and the Radiance `SOFTWARE` line | Resolution and samples stay. |
+| XPM, XBM | C comments | The bitmap text stays. |
+| JPEG 2000 | Top-level `xml ` and `uuid` boxes | Those boxes become `free`. The codestream stays. |
+| FITS | Author, creator, origin, observer, object, date, telescope, instrument and reference cards | Other cards and the data unit stay. |
+| ILBM, 8SVX | Annotation, author, name, text and copyright chunks | Those chunks become `PAD `. Samples stay. |
+| AVI | `INFO` lists and `IDIT` | Renamed to `JUNK` in place, so index offsets stay. |
+| CAF | `info` and `umid` chunks | Renamed to `free`. Audio stays. |
+| DSF | A trailing ID3 or TAG block | The file ends at the metadata pointer. Samples stay. |
+| DSDIFF | `DIIN` and `ID3` payloads | Chunk headers and samples stay. |
+| MOD, XM, S3M, IT | The module title | Patterns and samples stay. |
+| SWF | Metadata tags | Frames stay. An LZMA-compressed SWF is refused. |
+| PostScript, EPS | Creator, recipient, dates, copyright, contact and operator comments | The page program stays. |
+| ASS, SSA | Original script, translation, editing, timing and update fields | Dialogue and cues stay. |
+| WebVTT | `NOTE` blocks | Cues stay. |
+| LRC | Artist, title, album, author and tool tags | Timed lyric lines stay. |
+| OPML | Owner name, email, id and dates | Outlines stay. |
+| GPX | Author, email, link, copyright, time and keywords inside the first metadata block | Tracks and waypoints stay. |
+| FictionBook | Author, program, source and history elements | Body text stays. |
+| AbiWord | Creator, date, contributor, publisher, identifier and source metadata | Document text stays. |
+| COLLADA | Author, tool, copyright, comments and source data | Geometry stays. |
+| PLY | `comment` and `obj_info` lines | The vertex body stays. |
+| glTF, GLB | `generator`, `copyright` and `author` strings | Values are blanked in place so binary chunks do not move. |
+| MOBI | The database name, Palm dates and selected EXTH fields | The book text stays. |
+| Torrent | `comment`, `created by` and `creation date` | The `info` dictionary is copied unchanged. |
+| ar, Debian binary package | Owner, group and modification time | Member bytes stay. |
+| CPIO | User, group and modification time | File bytes stay. newc and odc only. |
 | JPEG XL | Exif, XML and JUMBF boxes, including brob-wrapped copies | Codestream boxes stay at the same offsets. Raw codestreams are copied. |
 | HEIC, AVIF | EXIF, XMP and XML items, plus `udta` and XMP boxes | The `meta` box and image items stay. Malformed item locations are refused. |
 | MKV, WebM | Titles, writing tools, tags, attachment names and covers, chapter names and dates | Clusters are copied. A parent CRC-32 is recomputed when its contents change. |

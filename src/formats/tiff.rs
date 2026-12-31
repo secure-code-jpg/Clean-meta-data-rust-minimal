@@ -45,10 +45,47 @@ impl<R: Read + Seek> Reader<'_, R> {
     }
 }
 
-pub(super) fn prefix(bytes: &[u8]) -> bool {
-    bytes.len() >= 8
-        && (bytes.starts_with(b"II*\0") || bytes.starts_with(b"MM\0*"))
-        && bytes[4..8] != [0, 0, 0, 0]
+pub(super) fn kind(bytes: &[u8]) -> Option<&'static str> {
+    if !header_ok(bytes) {
+        return None;
+    }
+    if bytes.len() >= 10 && &bytes[8..10] == b"CR" {
+        return Some("CR2");
+    }
+    if bytes.starts_with(b"IIRO") || bytes.starts_with(b"IIRS") || bytes.starts_with(b"MMOR") {
+        return Some("ORF");
+    }
+    if bytes.starts_with(b"IIU\0") {
+        return Some("RW2");
+    }
+    let head = &bytes[..bytes.len().min(1024)];
+    if head.windows(5).any(|w| w == b"NIKON") {
+        return Some("NEF");
+    }
+    if head.windows(4).any(|w| w == b"SONY") {
+        return Some("ARW");
+    }
+    if head.windows(6).any(|w| w == b"PENTAX") {
+        return Some("PEF");
+    }
+    if head.windows(7).any(|w| w == b"SAMSUNG") {
+        return Some("SRW");
+    }
+    Some("TIFF")
+}
+
+fn header_ok(magic: &[u8]) -> bool {
+    if magic.len() < 8 || magic[4..8] == [0, 0, 0, 0] {
+        return false;
+    }
+    let ver = &magic[2..4];
+    if magic.starts_with(b"II") {
+        ver == [42, 0] || ver == b"RO" || ver == b"RS" || ver == b"U\0"
+    } else if magic.starts_with(b"MM") {
+        ver == [0, 42] || ver == b"OR"
+    } else {
+        false
+    }
 }
 
 fn unit(kind: u16) -> Option<u64> {
@@ -185,13 +222,11 @@ pub(super) fn filter(
     let size = r.seek(SeekFrom::End(0))?;
     require((8..=MAX_FILE).contains(&size), "Unsupported TIFF size.")?;
     let mut magic = [0u8; 8];
+    let hinted = info.format;
     r.rewind()?;
     r.read_exact(&mut magic)?;
+    require(header_ok(&magic), "Unsupported TIFF.")?;
     let le = magic.starts_with(b"II");
-    require(
-        (le && magic[2..4] == [42, 0]) || (!le && magic[2..4] == [0, 42]),
-        "Unsupported TIFF.",
-    )?;
     let mut rd = Reader { file: r, le };
     let ifd = u64::from(if le {
         u32::from_le_bytes(magic[4..8].try_into().unwrap())
@@ -210,7 +245,11 @@ pub(super) fn filter(
         info,
         &mut dng,
     )?;
-    info.format = if dng { "DNG" } else { "TIFF" };
+    info.format = match hinted {
+        "CR2" | "NEF" | "ARW" | "ORF" | "RW2" | "PEF" | "SRW" => hinted,
+        _ if dng => "DNG",
+        _ => "TIFF",
+    };
     edits.sort_by_key(|edit| edit.at);
     let mut pos = 0u64;
     let mut buf = [0u8; 8192];
