@@ -37,7 +37,7 @@ second="$PWD/target/Forest 2.pgm"
 printf 'P5\n#Sample camera\n1 1\n255\nX' > "$first"
 printf 'P5\n#Second camera\n1 1\n255\nY' > "$second"
 sha256sum "$first" "$second" > target/originals.sha256
-gio launch "$desktop" "$first" "$second"
+G_MESSAGES_DEBUG=flatpak gio launch "$desktop" "$first" "$second"
 sleep 7
 flatpak ps --columns=application | grep -F "$id"
 grim dist/plain-clean.png
@@ -46,9 +46,23 @@ grim dist/plain-clean.png
 grim -s 3 target/preview.png
 tesseract target/preview.png target/preview --psm 11
 cat target/preview.txt
-grep -iq 'Beach' target/preview.txt
-grep -iq 'Forest' target/preview.txt
-grep -iq 'Sample camera' target/preview.txt
+if ! grep -iq 'Beach' target/preview.txt ||
+   ! grep -iq 'Forest' target/preview.txt ||
+   ! grep -iq 'Sample camera' target/preview.txt; then
+    # Diagnose the synthetic test files inside the running sandbox.
+    tesseract target/preview.png stdout --psm 6
+    flatpak documents
+    flatpak enter "$id" sh -c '
+        echo "Sandbox runtime $XDG_RUNTIME_DIR"
+        ls -ld /run/user/* "$XDG_RUNTIME_DIR"/doc
+        for proc in /proc/[0-9]*; do
+            if [ "$(cat "$proc/comm")" = plain-clean ]; then
+                tr "\000" "\n" < "$proc/cmdline"
+                xargs -0 -r stat < "$proc/cmdline"
+            fi
+        done'
+    exit 1
+fi
 sha256sum --check target/originals.sha256
 python3 scripts/idle.py | tee dist/idle.txt
 flatpak kill "$id"
