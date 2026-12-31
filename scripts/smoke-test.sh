@@ -32,8 +32,8 @@ export WAYLAND_DISPLAY
 desktop="$HOME/.local/share/flatpak/exports/share/applications/$id.desktop"
 grep -E '^Exec=.*--file-forwarding .*@@ %F @@' "$desktop"
 grep -q '^MimeType=.*image/jpeg;' "$desktop"
-first="$PWD/target/Photo #1.pgm"
-second="$PWD/target/Photo 2.pgm"
+first="$PWD/target/Beach #1.pgm"
+second="$PWD/target/Forest 2.pgm"
 printf 'P5\n#Sample camera\n1 1\n255\nX' > "$first"
 printf 'P5\n#Second camera\n1 1\n255\nY' > "$second"
 sha256sum "$first" "$second" > target/originals.sha256
@@ -41,6 +41,14 @@ gio launch "$desktop" "$first" "$second"
 sleep 7
 flatpak ps --columns=application | grep -F "$id"
 grim dist/plain-clean.png
+# A running window alone can also mean the portal paths were inaccessible.
+# Check both rows and the automatically displayed metadata on the runner.
+grim -s 3 target/preview.png
+tesseract target/preview.png target/preview --psm 11
+cat target/preview.txt
+grep -iq 'Beach' target/preview.txt
+grep -iq 'Forest' target/preview.txt
+grep -iq 'Sample camera' target/preview.txt
 sha256sum --check target/originals.sha256
 python3 scripts/idle.py | tee dist/idle.txt
 flatpak kill "$id"

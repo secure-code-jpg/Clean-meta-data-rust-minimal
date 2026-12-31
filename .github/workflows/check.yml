@@ -24,7 +24,7 @@ jobs:
       - name: Install Linux build and display tools
         run: |
           sudo apt-get update -qq
-          sudo apt-get install --no-install-recommends -y flatpak flatpak-builder desktop-file-utils librsvg2-common sway grim dbus-daemon libglib2.0-bin xdg-desktop-portal fuse3
+          sudo apt-get install --no-install-recommends -y flatpak flatpak-builder desktop-file-utils librsvg2-common sway grim dbus-daemon libglib2.0-bin xdg-desktop-portal fuse3 tesseract-ocr tesseract-ocr-eng
           desktop-file-validate data/*.desktop
       - name: Install Freedesktop SDK and Rust
         run: |
@@ -34,7 +34,11 @@ jobs:
         run: scripts/build-flatpak.sh
       - name: Check permissions and launch through Open With under Wayland
         run: |
-          export XDG_RUNTIME_DIR="$(mktemp -d)"
+          # Match the Documents portal mount path inside the Flatpak sandbox.
+          export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+          if [ ! -d "$XDG_RUNTIME_DIR" ]; then
+            sudo install -d -m 700 -o "$(id -u)" -g "$(id -g)" "$XDG_RUNTIME_DIR"
+          fi
           dbus-run-session -- scripts/smoke-test.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
