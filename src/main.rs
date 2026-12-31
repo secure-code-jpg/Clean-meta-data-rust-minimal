@@ -23,9 +23,11 @@ fn main() -> eframe::Result {
         persist_window: false,
         ..Default::default()
     };
+    // Flatpak maps the desktop file's %F arguments into the sandbox.
+    let paths = std::env::args_os().skip(1).map(Into::into).collect();
     eframe::run_native(
         "plain-clean",
         options,
-        Box::new(|cc| Ok(Box::new(app::App::new(&cc.egui_ctx)))),
+        Box::new(move |cc| Ok(Box::new(app::App::new(&cc.egui_ctx, paths)))),
     )
 }

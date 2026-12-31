@@ -1,6 +1,6 @@
 # Verification
 
-GitHub Actions is the build and test environment. The workflow checks the manifest, license, lockfile, source formatting, all Rust targets and Clippy. A separate job builds an x86_64 Flatpak from the locked crates, installs it, checks its permissions and launches it under Sway on a headless Wayland output. Its artifact includes the bundle, checksum, permissions and startup screenshot on success. The idle sample, when available, covers a short period on a CI runner.
+GitHub Actions is the build and test environment. The workflow checks the manifest, license, lockfile, source formatting, all Rust targets and Clippy. A separate job builds an x86_64 Flatpak from the locked crates, installs it, checks its permissions and launches its exported desktop entry with two synthetic files through GIO under Sway on a headless Wayland output. Check the screenshot for two listed files and a camera comment in the metadata sidebar. Its artifact includes the bundle, checksum, permissions and startup screenshot on success. The idle sample, when available, covers a short period on a CI runner.
 
 The [fixture directory](../tests/fixtures) stores tiny hex-encoded images and silent FLAC, MP3, Opus and Vorbis clips. The tests insert synthetic tags, compare the filtered bytes with the expected payload and verify a second cleaning pass changes nothing. The filesystem tests use disposable directories. The Office tests construct synthetic packages for all six types, compare retained content, and reject risky entries. They do not validate rendering in desktop office suites.
 
@@ -9,7 +9,7 @@ The [fixture directory](../tests/fixtures) stores tiny hex-encoded images and si
 Use only disposable copies. Test on a Wayland desktop with a working file chooser backend.
 
 1. Run `flatpak info --show-permissions io.github.secure_code_jpg.plain-clean`. Confirm Wayland is the only requested socket and no home, device, network or IPC grant appears.
-2. Open two images. Check camera, comment or GPS fields in the sidebar. Cancel the destination dialog and confirm no files changed.
+2. Use **Open With → plain-clean** on a single image and then a multiple selection. Verify the files appear directly without another chooser or a write. Open two images from inside the app. Check camera, comment or GPS fields in the sidebar. Cancel the destination dialog and confirm no files changed.
 3. Save a single copy under a new name. Try an existing name and confirm the app refuses to overwrite it. Reopen the saved file, inspect tags and check rotation, colors and playback.
 4. Open a folder with nested media, hidden files, an unsupported document and a symlink. Save to a different folder. Check relative names, skip counts and duplicate handling. Cancel a large batch and check that finished files remain.
 5. Decline the in-place prompt, then confirm on a disposable writable file. Reopen and compare it with the backup. Repeat on a read-only grant and confirm the original survives.

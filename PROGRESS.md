@@ -3,6 +3,7 @@
 ## Implemented
 
 - Dark-only Rust and egui window with a virtualized file list, a current metadata sidebar and cancellable work.
+- File manager **Open With** support for one or more files using Flatpak document forwarding.
 - Portal-only selection, recursive folder scanning, save-copy and confirmed replacement commands.
 - Images include JPEG, PNG, still WebP, GIF, PBM, PGM, PPM and PAM.
 - Audio includes native FLAC, AU, WAV, AIFF, AIFC, MP3, Ogg Opus and Ogg Vorbis.

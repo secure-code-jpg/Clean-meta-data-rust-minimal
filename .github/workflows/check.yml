@@ -24,7 +24,7 @@ jobs:
       - name: Install Linux build and display tools
         run: |
           sudo apt-get update -qq
-          sudo apt-get install --no-install-recommends -y flatpak flatpak-builder desktop-file-utils librsvg2-common sway grim dbus-daemon
+          sudo apt-get install --no-install-recommends -y flatpak flatpak-builder desktop-file-utils librsvg2-common sway grim dbus-daemon libglib2.0-bin xdg-desktop-portal fuse3
           desktop-file-validate data/*.desktop
       - name: Install Freedesktop SDK and Rust
         run: |
@@ -32,7 +32,7 @@ jobs:
           flatpak install --user --noninteractive -y flathub org.freedesktop.Platform//25.08 org.freedesktop.Sdk//25.08 org.freedesktop.Sdk.Extension.rust-stable//25.08
       - name: Build offline from locked sources
         run: scripts/build-flatpak.sh
-      - name: Inspect permissions and launch under Wayland
+      - name: Check permissions and launch through Open With under Wayland
         run: |
           export XDG_RUNTIME_DIR="$(mktemp -d)"
           dbus-run-session -- scripts/smoke-test.sh

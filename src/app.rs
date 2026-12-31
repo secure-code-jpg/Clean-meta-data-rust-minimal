@@ -2,6 +2,7 @@
 use crate::commands::{Command, Job, Reply};
 use eframe::egui::{self, Color32, Frame, RichText, Stroke, Ui};
 use plain_clean::{files::Item, formats::Report};
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -60,14 +61,14 @@ pub struct App {
 }
 
 impl App {
-    pub fn new(ctx: &egui::Context) -> Self {
+    pub fn new(ctx: &egui::Context, paths: Vec<PathBuf>) -> Self {
         ctx.set_theme(egui::Theme::Dark);
         ctx.style_mut(|style| {
             style.animation_time = 0.0;
             style.spacing.item_spacing = egui::vec2(9.0, 9.0);
             style.spacing.button_padding = egui::vec2(13.0, 6.0);
         });
-        Self {
+        let mut app = Self {
             files: Arc::default(),
             results: Vec::new(),
             selected: 0,
@@ -78,7 +79,11 @@ impl App {
             progress: 0,
             confirm: false,
             closing: false,
+        };
+        if !paths.is_empty() {
+            app.start(Command::Forwarded(paths));
         }
+        app
     }
 
     fn start(&mut self, command: Command) {
@@ -366,8 +371,36 @@ mod tests {
     fn startup_overrides_a_light_theme() {
         let ctx = egui::Context::default();
         ctx.set_theme(egui::Theme::Light);
-        let _app = App::new(&ctx);
+        let app = App::new(&ctx, Vec::new());
+        assert!(app.job.is_none());
         assert_eq!(ctx.theme(), egui::Theme::Dark);
         assert!(ctx.style().visuals.dark_mode);
+    }
+
+    #[test]
+    fn forwarded_files_open_in_preview_without_modifying_sources() {
+        let dir = std::env::temp_dir().join(format!("plain-clean-open-{}", std::process::id()));
+        std::fs::create_dir(&dir).unwrap();
+        let first = dir.join("a photo #1.pgm");
+        let second = dir.join("b photo.pgm");
+        let source = b"P5\n#camera\n1 1\n255\nX";
+        std::fs::write(&first, source).unwrap();
+        std::fs::write(&second, source).unwrap();
+        let ctx = egui::Context::default();
+        let mut app = App::new(&ctx, vec![first.clone(), second.clone()]);
+        for _ in 0..2 {
+            let job = app.job.take().unwrap();
+            assert!(!job.writing());
+            app.finish(job.join());
+        }
+        assert!(app.job.is_none());
+        assert_eq!(app.files.len(), 2);
+        assert_eq!(app.files[app.selected].label(), "a photo #1.pgm");
+        let report = app.preview.unwrap().unwrap();
+        assert_eq!(report.format, "PGM");
+        assert!(report.rows.iter().any(|(_, v)| v == "camera"));
+        assert_eq!(std::fs::read(&first).unwrap(), source);
+        assert_eq!(std::fs::read(&second).unwrap(), source);
+        std::fs::remove_dir_all(dir).unwrap();
     }
 }

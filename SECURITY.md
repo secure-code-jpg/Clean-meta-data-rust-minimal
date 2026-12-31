@@ -4,7 +4,9 @@
 
 The packaged application requests only the Wayland socket. It uses [FileChooser](https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.FileChooser.html) for input files, recursive input folders, a fresh output file or a batch destination directory. Choosing a folder grants access to its contents. The desktop [Documents portal](https://flatpak.github.io/xdg-desktop-portal/docs/documents-and-fuse.html) may retain grants between sessions. Clearing the in-memory list does not revoke them.
 
-No command-line path import, drag-and-drop import, recent-file database, telemetry, shell-based cleaner, file content log or network permission. The desktop environment may independently keep recent selections. The application sees the fields it previews. Avoid sharing screenshots containing personal tags.
+When you use **Open With**, Flatpak forwards selected local files via the Documents portal. The launcher passes each path separately. Startup only scans and previews files. Saving copies or replacing originals still requires an explicit action.
+
+No drag-and-drop import, recent-file database, telemetry, shell-based cleaner, file content log or network permission. The desktop environment may independently keep recent selections. The application sees the fields it previews. Avoid sharing screenshots containing personal tags.
 
 ## File safety
 

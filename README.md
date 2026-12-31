@@ -17,6 +17,10 @@ flatpak run io.github.secure_code_jpg.plain-clean
 
 This assumes you have Flatpak, a configured Flathub remote, a Wayland session and a working XDG Desktop Portal file chooser. This is a development bundle from GitHub Actions. There is no published Flathub app. A checksum in the same archive detects accidental damage. Check the GitHub repository, run and revision before trusting a build.
 
+## Open from your file manager
+
+Select one or more supported files, right-click and choose **Open With → plain-clean**. The first file in the list opens in the metadata sidebar without another file picker. Your originals stay unchanged until you explicitly confirm replacement. This does not change your default applications.
+
 ## Clean a file or folder
 
 1. Select **Open files** for one or more files, or **Open folder** to scan visible files recursively. Each new selection replaces the list. The scan checks signatures and, for Office packages, the filename extension and skips unsupported entries, hidden descendants and symlinks.
