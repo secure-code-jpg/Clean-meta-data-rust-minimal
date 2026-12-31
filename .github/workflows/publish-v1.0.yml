@@ -1,38 +1,25 @@
-name: Publish plain-clean v1.0
+name: Name the v1.0 checksum
 on:
   push:
     branches: ['publish/flatpak-v1.0']
     paths: ['.github/workflows/publish-v1.0.yml']
 permissions:
-  actions: read
   contents: write
 jobs:
-  publish:
-    if: github.repository == 'secure-code-jpg/Clean-meta-data-rust-minimal' && github.event.before == '510761f3901a6a2125f191663588fdc7b541bb90'
+  checksum:
+    if: github.repository == 'secure-code-jpg/Clean-meta-data-rust-minimal' && github.event.before == '477ec8d7ebb6a6e3022abec6c2ed6a7670b38eba'
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
-    env:
-      GH_TOKEN: ${{ github.token }}
-      GH_REPO: secure-code-jpg/Clean-meta-data-rust-minimal
+    timeout-minutes: 5
     steps:
-      - name: Verify trusted source and exact Actions artifact
+      - name: Rename only the verified checksum and update its release note
         shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: secure-code-jpg/Clean-meta-data-rust-minimal
         run: |
           set -euo pipefail
-          test "$(gh api repos/$GH_REPO/commits/main --jq .sha)" = '510761f3901a6a2125f191663588fdc7b541bb90'
-          gh api repos/$GH_REPO/actions/runs/53054379055 | jq -e '.head_sha == "510761f3901a6a2125f191663588fdc7b541bb90" and .conclusion == "success"'
-          gh api repos/$GH_REPO/actions/artifacts/18365404528/zip > build.zip
-          echo '570019000855194b2081d147e1ed25d539eb79811a6514f9ea5ae644d8b4af16  build.zip' | sha256sum -c -
-          unzip -p build.zip 'plain-clean.flatpak' > 'plain-clean.flatpak'
-          test -s 'plain-clean.flatpak'
-          echo '1215a0ad827e33beb1a7b092e7360103a878587780db8fadba60c6b36bca7458  plain-clean.flatpak' | sha256sum -c -
-          sha256sum 'plain-clean.flatpak' > SHA256SUMS
-      - name: Publish the verified Linux x86_64 bundle
-        shell: bash
-        run: |
-          set -euo pipefail
-          gh release create v1.0 'plain-clean.flatpak' SHA256SUMS \
-            --target '510761f3901a6a2125f191663588fdc7b541bb90' --title 'plain-clean v1.0' --latest \
-            --notes 'Isolated automatic metadata previews and reduced file scanning and batch processing overhead.
-
-          Linux x86_64 Flatpak from [GitHub Actions](https://github.com/secure-code-jpg/Clean-meta-data-rust-minimal/actions/runs/53054379055). Verify the download with SHA256SUMS.'
+          release="repos/$GH_REPO/releases/505944191"
+          gh api "$release" > release.json
+          jq -e '.tag_name == "v1.0" and (.assets | any(.id == 980802665 and .digest == "sha256:abf6027dce76968fa2bdc326edfcd6811a6bd15bea94698f26d941e0e16bb258"))' release.json
+          gh api --method PATCH repos/$GH_REPO/releases/assets/980802665 -f name='plain-clean.flatpak.sha256' --silent
+          jq '{body: (.body | gsub("SHA256SUMS"; "plain-clean.flatpak.sha256"))}' release.json | gh api --method PATCH "$release" --input - --silent
