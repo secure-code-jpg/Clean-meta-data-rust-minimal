@@ -215,16 +215,28 @@ impl Scan<'_> {
             return Ok(());
         };
         let kind = formats::sniff(&mut file).ok().flatten();
-        let office_ext = relative
+        let ext = relative
             .extension()
             .and_then(OsStr::to_str)
-            .is_some_and(|ext| {
-                matches!(
-                    ext.to_ascii_lowercase().as_str(),
-                    "docx" | "xlsx" | "pptx" | "odt" | "ods" | "odp"
-                )
-            });
-        if kind.is_none() || (kind == Some("Office") && !office_ext) {
+            .map(|ext| ext.to_ascii_lowercase());
+        let archive_ext = ext.as_deref().is_some_and(|ext| {
+            matches!(
+                ext,
+                "docx"
+                    | "xlsx"
+                    | "pptx"
+                    | "odt"
+                    | "ods"
+                    | "odp"
+                    | "zip"
+                    | "jar"
+                    | "apk"
+                    | "cbz"
+                    | "cbr"
+                    | "epub"
+            )
+        });
+        if kind.is_none() || (kind == Some("Zip") && !archive_ext) {
             self.skipped += 1;
             return Ok(());
         }

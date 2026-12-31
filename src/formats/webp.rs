@@ -13,6 +13,8 @@ pub(super) fn filter(
         .ok_or_else(|| invalid("Bad WebP size."))?;
     let mut removed = 0;
     let mut image = false;
+    let mut animated = false;
+    let mut saw_anim = false;
     w.write_all(&header)?;
     for index in 0..MAX_BLOCKS {
         if left == 0 {
@@ -27,7 +29,10 @@ pub(super) fn filter(
         left = left
             .checked_sub(span)
             .ok_or_else(|| invalid("Truncated WebP chunk."))?;
-        let keep = matches!(&key, b"VP8X" | b"VP8 " | b"VP8L" | b"ALPH");
+        let keep = matches!(
+            &key,
+            b"VP8X" | b"VP8 " | b"VP8L" | b"ALPH" | b"ANIM" | b"ANMF"
+        );
         if keep {
             w.write_all(&key)?;
             w.write_all(&len)?;
@@ -36,16 +41,28 @@ pub(super) fn filter(
             b"VP8X" => {
                 require(index == 0 && n == 10, "Invalid WebP extended header.")?;
                 let mut ext = take::<10>(r)?;
-                require(ext[0] & 2 == 0, "Animated WebP is unsupported.")?;
-                ext[0] &= !0x2c; // ICC, EXIF, XMP
+                animated = ext[0] & 2 != 0;
+                ext[0] &= !0x2c; // ICC, EXIF, XMP. The animation bit stays.
                 w.write_all(&ext)?;
             }
             b"VP8 " | b"VP8L" | b"ALPH" => {
-                require(!image && n > 0, "Invalid WebP image order.")?;
+                require(!animated && !image && n > 0, "Invalid WebP image order.")?;
                 image = &key != b"ALPH";
                 pump(r, n as usize, |buf| w.write_all(buf))?;
             }
-            b"ANIM" | b"ANMF" => return Err(invalid("Animated WebP is unsupported.")),
+            b"ANIM" => {
+                require(
+                    animated && !saw_anim && !image && n == 6,
+                    "Invalid WebP animation header.",
+                )?;
+                saw_anim = true;
+                pump(r, n as usize, |buf| w.write_all(buf))?;
+            }
+            b"ANMF" => {
+                require(animated && saw_anim && n >= 16, "Invalid WebP frame.")?;
+                image = true;
+                pump(r, n as usize, |buf| w.write_all(buf))?;
+            }
             _ => {
                 let data = sample(r, n as usize, info.capturing())?;
                 removed += span;
@@ -71,6 +88,7 @@ pub(super) fn filter(
         }
     }
     require(left == 0 && image, "Incomplete WebP image.")?;
+    require(!animated || saw_anim, "Incomplete WebP animation.")?;
     w.seek(SeekFrom::Start(4))?;
     w.write_all(&(size - removed).to_le_bytes())?;
     w.seek(SeekFrom::End(0))?;

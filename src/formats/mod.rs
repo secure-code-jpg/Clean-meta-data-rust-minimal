@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Streaming container filters. Preview and cleaning share the same rules.
+mod archive;
 mod audio;
 mod bmp;
+mod compress;
 mod flac;
 mod gif;
 mod gzip;
@@ -206,7 +208,15 @@ pub fn detect(bytes: &[u8]) -> Option<&'static str> {
     } else if bytes.starts_with(b"OggS") {
         Some("Ogg")
     } else if bytes.starts_with(b"PK\x03\x04") {
-        Some("Office")
+        Some("Zip")
+    } else if bytes.starts_with(b"\xfd7zXZ\0") {
+        Some("XZ")
+    } else if bytes.len() >= 4 && bytes.starts_with(b"BZh") && matches!(bytes[3], b'1'..=b'9') {
+        Some("BZ2")
+    } else if bytes.starts_with(b"\x28\xb5\x2f\xfd")
+        || bytes.len() >= 4 && bytes[1..4] == *b"\x2a\x4d\x18" && (0x50..0x60).contains(&bytes[0])
+    {
+        Some("Zstd")
     } else if bytes.len() >= 3 && bytes[0] == b'P' && bytes[2].is_ascii_whitespace() {
         match bytes[1] {
             b'1' | b'4' => Some("PBM"),
@@ -250,8 +260,11 @@ pub fn process<R: BufRead + Seek, W: Write + Seek>(
         "WAV" | "AIFF" | "AIFC" => audio::chunks(r, w, &mut info)?,
         "MP3" => mp3::filter(r, w, &mut info)?,
         "Ogg" => ogg::filter(r, w, &mut info)?,
-        "Office" => office::filter(r, w, &mut info)?,
+        "Zip" => archive::filter(r, w, &mut info)?,
         "GZIP" => gzip::filter(r, w, &mut info)?,
+        "BZ2" => compress::bzip2(r, w, &mut info)?,
+        "XZ" => compress::xz(r, w, &mut info)?,
+        "Zstd" => compress::zstd(r, w, &mut info)?,
         "BMP" => bmp::filter(r, w, &mut info)?,
         "ICO" | "CUR" => ico::filter(r, w, &mut info)?,
         "MIDI" => midi::filter(r, w, &mut info)?,
@@ -261,6 +274,11 @@ pub fn process<R: BufRead + Seek, W: Write + Seek>(
         "HTML" => markup::html(r, w, &mut info)?,
         "RTF" => rtf::filter(r, w, &mut info)?,
         "EML" => markup::eml(r, w, &mut info)?,
+        "MBOX" => markup::mbox(r, w, &mut info)?,
+        "ICS" => markup::calendar(r, w, &mut info)?,
+        "vCard" => markup::vcard(r, w, &mut info)?,
+        "RSS" | "Atom" => markup::feed(r, w, &mut info)?,
+        "Debian" => markup::debian(r, w, &mut info)?,
         _ => unreachable!(),
     }
     require(

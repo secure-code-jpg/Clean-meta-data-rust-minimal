@@ -23,7 +23,7 @@ Select one or more supported files, right-click and choose **Open With → plain
 
 ## Clean a file or folder
 
-1. Select **Open files** for one or more files, or **Open folder** to scan visible files recursively. Each new selection replaces the list. The scan checks signatures and, for Office packages, the filename extension and skips unsupported entries, hidden descendants and symlinks.
+1. Select **Open files** for one or more files, or **Open folder** to scan visible files recursively. Each new selection replaces the list. The scan checks signatures and, for ZIP-based files, the filename extension. It skips unsupported entries, hidden descendants and symlinks.
 2. Select a row. **Current metadata** shows the source size, removable blocks and readable fields. Binary or compressed fields may show only their type and size. **Remove selected** drops a row from the list without deleting the file.
 3. **Save clean copies** opens another portal. Pick a fresh filename for one file or an output folder for a batch. Batch copies preserve relative subfolders and add `-clean`, then a number if needed. Existing files are never overwritten in this mode.
 4. Alternatively, **Replace originals** asks for confirmation and affects every listed file. Keep backups. A read-only grant, a hard link or a portal that cannot rename a temporary sibling can prevent replacement. Use copies in that case.
@@ -32,13 +32,13 @@ Cancel stops pending work. Completed files stay saved. Select a failed row for d
 
 ## Coverage
 
-The app recognizes these 33 formats. Unsupported variants can appear in the list and will return an error when inspected or cleaned.
+The app recognizes these 47 formats. Unsupported variants can appear in the list and will return an error when inspected or cleaned.
 
 | Input | Removed | Preserved or declined |
 | --- | --- | --- |
 | JPEG, including progressive | EXIF and GPS, XMP, IPTC, ICC, comments, embedded thumbnails and other application data | Preserves coded scans and color transform. Rejects MPF and trailing data. |
 | PNG | Text, XMP, EXIF, ICC, physical dimensions, time and unrecognized ancillary chunks | Checks CRCs. Preserves image, palette, transparency, standard rendering and animation chunks. |
-| Still WebP | EXIF, XMP, ICC and private chunks | Rewrites RIFF length and feature flags. Rejects animation. |
+| Still and animated WebP | EXIF, XMP, ICC and private chunks | Rewrites RIFF length and feature flags. Keeps animation frames. A still image marked as animated is rejected. |
 | GIF | Comments and application extensions other than recognized loop controls | Keeps frames, delays, looping and rendered text. |
 | Native FLAC | Vorbis comments, pictures, application blocks, padding and seek tables | Keeps STREAMINFO and coded audio. Declines cue sheets and common appended tags. Removing seek tables may slow seeking. |
 | PBM, PGM, PPM, PAM | Netpbm comments | Keeps raster bytes and rendering fields. Accepts a single image. |
@@ -59,6 +59,16 @@ The app recognizes these 33 formats. Unsupported variants can appear in the list
 | Gzip | Original filename, comment, extra field, modification time and source operating system | One member. The compressed payload and trailer are copied. |
 | TAR | User and group ids and names, modification time, and selected pax records | POSIX ustar only. File contents, names and modes stay. Sparse archives are rejected. |
 | EML | Transport and client headers such as `Received`, `Return-Path`, `Message-ID`, `User-Agent` and `X-*` | Keeps From, To, Subject, Date, MIME structure and the body. |
+| MBOX | The same transport headers in each message | Keeps `From ` separators, message headers that are not in that list, and bodies. |
+| ICS, vCard | `PRODID` and `X-*` properties, including folded lines | Keeps events, UIDs, names, phone numbers and addresses. |
+| RSS | `generator`, `managingEditor`, `webMaster`, `lastBuildDate` and comments | Keeps titles, items and other elements. |
+| Atom | `generator` and comments | Keeps entries and other elements. |
+| Debian control, `.dsc` | `Maintainer`, `Uploaders`, `Changed-By` and `X-*` | Keeps package, version, file lists and checksums. Signed PGP armor is rejected. |
+| ZIP | Archive and entry comments, extra fields and modification times | Stored and Deflate only. Names and payloads stay. A second pass copies the rewritten archive. |
+| EPUB | Those ZIP fields, OPF comments, and creator, contributor, publisher, date, rights and selected `meta` properties | Keeps the package layout, text and images. |
+| JAR, APK, CBZ | ZIP comments, extra fields and modification times | Does not edit manifests or `ComicInfo.xml`. A `.cbr` file that is a ZIP is cleaned the same way. RAR is declined. |
+| bzip2, xz | None. These streams have no filename or time field | The header is checked and the compressed bytes are copied. They are not decompressed. |
+| Zstd | Skippable frames | Compressed frames are copied without decompression. |
 
 **Office cleaning is limited to document properties.** Comments, tracked changes, author names in revisions, previews, hidden cells, macros outside recognized locations and embedded media can still expose information. Use copies and open the results before sharing. Signed, encrypted and macro-enabled documents are outside the supported subset.
 

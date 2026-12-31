@@ -13,8 +13,18 @@ pub(super) fn text_kind(bytes: &[u8]) -> Option<&'static str> {
         Some("SVG")
     } else if looks_html(body) {
         Some("HTML")
+    } else if let Some(kind) = looks_feed(body) {
+        Some(kind)
+    } else if looks_mbox(body) {
+        Some("MBOX")
+    } else if looks_begin(body, b"BEGIN:VCALENDAR") {
+        Some("ICS")
+    } else if looks_begin(body, b"BEGIN:VCARD") {
+        Some("vCard")
     } else if looks_eml(bytes) {
         Some("EML")
+    } else if looks_debian(body) {
+        Some("Debian")
     } else {
         None
     }
@@ -525,4 +535,336 @@ pub(super) fn eml(r: &mut impl BufRead, w: &mut impl Write, info: &mut Report) -
     }
     require(separated, "Email has no header terminator.")?;
     src.copy_rest(w)
+}
+
+fn first_line(bytes: &[u8]) -> &[u8] {
+    let n = bytes
+        .iter()
+        .position(|&b| b == b'\n')
+        .unwrap_or(bytes.len());
+    bytes[..n].strip_suffix(b"\r").unwrap_or(&bytes[..n])
+}
+
+fn looks_begin(bytes: &[u8], marker: &[u8]) -> bool {
+    let line = first_line(bytes);
+    line.len() >= marker.len()
+        && line[..marker.len()].eq_ignore_ascii_case(marker)
+        && line
+            .get(marker.len())
+            .is_none_or(|b| b.is_ascii_whitespace())
+}
+
+fn looks_mbox(bytes: &[u8]) -> bool {
+    if !bytes.starts_with(b"From ") || bytes.contains(&0) {
+        return false;
+    }
+    let Some(nl) = bytes.iter().position(|&b| b == b'\n') else {
+        return false;
+    };
+    let line = first_line(&bytes[nl + 1..]);
+    let Some(colon) = line.iter().position(|&b| b == b':') else {
+        return false;
+    };
+    colon > 0
+        && line[..colon]
+            .iter()
+            .all(|b| b.is_ascii_alphanumeric() || *b == b'-')
+}
+
+fn has_tag(bytes: &[u8], name: &[u8]) -> bool {
+    let lower = bytes.to_ascii_lowercase();
+    let needle = name.to_ascii_lowercase();
+    let mut i = 0;
+    while i + needle.len() < lower.len() {
+        if lower[i] == b'<'
+            && lower[i + 1..].starts_with(&needle)
+            && lower
+                .get(i + 1 + needle.len())
+                .is_none_or(|b| b.is_ascii_whitespace() || matches!(*b, b'>' | b'/'))
+        {
+            return true;
+        }
+        i += 1;
+    }
+    false
+}
+
+fn looks_feed(bytes: &[u8]) -> Option<&'static str> {
+    if !bytes.starts_with(b"<") {
+        return None;
+    }
+    let window = &bytes[..bytes.len().min(2048)];
+    if has_tag(window, b"rss") {
+        Some("RSS")
+    } else if has_tag(window, b"feed") {
+        Some("Atom")
+    } else {
+        None
+    }
+}
+
+fn looks_debian(bytes: &[u8]) -> bool {
+    if bytes.is_empty() || bytes.contains(&0) || bytes.windows(15).any(|w| w == b"-----BEGIN PGP") {
+        return false;
+    }
+    let line = first_line(bytes);
+    let Some(colon) = line.iter().position(|&b| b == b':') else {
+        return false;
+    };
+    if colon == 0
+        || !line[..colon]
+            .iter()
+            .all(|b| b.is_ascii_alphanumeric() || *b == b'-')
+    {
+        return false;
+    }
+    header_present(bytes, b"version")
+        && (header_present(bytes, b"package")
+            || header_present(bytes, b"source")
+            || header_present(bytes, b"format"))
+}
+
+fn property_name(field: &[u8]) -> Option<String> {
+    let end = field
+        .iter()
+        .position(|&b| matches!(b, b':' | b';' | b'\n' | b'\r'))?;
+    if !matches!(field[end], b':' | b';') {
+        return None;
+    }
+    let raw = &field[..end];
+    let local = raw.rsplit(|&b| b == b'.').next().unwrap_or(raw);
+    if local.is_empty()
+        || !local
+            .iter()
+            .all(|b| b.is_ascii_alphanumeric() || *b == b'-')
+    {
+        return None;
+    }
+    String::from_utf8(local.to_ascii_lowercase()).ok()
+}
+
+fn rewrite_fields(
+    r: &mut impl BufRead,
+    w: &mut impl Write,
+    info: &mut Report,
+    pgp: bool,
+    drop_name: impl Fn(&str) -> bool,
+) -> io::Result<()> {
+    let mut src = Ahead::new(r);
+    copy_bom(&mut src, w)?;
+    while let Some(mut field) = read_line(&mut src)? {
+        if field == b"\n" || field == b"\r\n" {
+            w.write_all(&field)?;
+            continue;
+        }
+        loop {
+            if src.pull(1)? == 0 {
+                break;
+            }
+            if !matches!(src.bytes()[0], b' ' | b'\t') {
+                break;
+            }
+            let Some(more) = read_line(&mut src)? else {
+                break;
+            };
+            field.extend_from_slice(&more);
+        }
+        if pgp && field.starts_with(b"-----BEGIN PGP") {
+            return Err(invalid("Signed Debian files are unsupported."));
+        }
+        if let Some(name) = property_name(&field) {
+            if drop_name(&name) {
+                info.block(&name, field.len());
+                info.text(&name, &field);
+                continue;
+            }
+        }
+        w.write_all(&field)?;
+    }
+    Ok(())
+}
+
+fn identity_field(name: &str) -> bool {
+    name == "prodid" || name.starts_with("x-")
+}
+
+pub(super) fn calendar(
+    r: &mut impl BufRead,
+    w: &mut impl Write,
+    info: &mut Report,
+) -> io::Result<()> {
+    rewrite_fields(r, w, info, false, identity_field)
+}
+
+pub(super) fn vcard(r: &mut impl BufRead, w: &mut impl Write, info: &mut Report) -> io::Result<()> {
+    rewrite_fields(r, w, info, false, identity_field)
+}
+
+fn debian_field(name: &str) -> bool {
+    matches!(name, "changed-by" | "uploaders" | "maintainer") || name.starts_with("x-")
+}
+
+pub(super) fn debian(
+    r: &mut impl BufRead,
+    w: &mut impl Write,
+    info: &mut Report,
+) -> io::Result<()> {
+    rewrite_fields(r, w, info, true, debian_field)
+}
+
+pub(super) fn mbox(r: &mut impl BufRead, w: &mut impl Write, info: &mut Report) -> io::Result<()> {
+    let mut src = Ahead::new(r);
+    let mut line = read_line(&mut src)?.ok_or_else(|| invalid("Empty mailbox."))?;
+    require(line.starts_with(b"From "), "Unsupported mailbox.")?;
+    loop {
+        w.write_all(&line)?;
+        let mut separated = false;
+        while let Some(mut field) = read_line(&mut src)? {
+            if field == b"\n" || field == b"\r\n" {
+                w.write_all(&field)?;
+                separated = true;
+                break;
+            }
+            loop {
+                if src.pull(1)? == 0 {
+                    break;
+                }
+                if !matches!(src.bytes()[0], b' ' | b'\t') {
+                    break;
+                }
+                let Some(more) = read_line(&mut src)? else {
+                    break;
+                };
+                field.extend_from_slice(&more);
+            }
+            let colon = field
+                .iter()
+                .position(|&b| b == b':')
+                .ok_or_else(|| invalid("Invalid mailbox header."))?;
+            let name = std::str::from_utf8(&field[..colon])
+                .map_err(|_| invalid("Invalid mailbox header."))?;
+            require(
+                !name.is_empty() && !name.as_bytes().iter().any(u8::is_ascii_whitespace),
+                "Invalid mailbox header.",
+            )?;
+            if strip_email_header(name) {
+                info.block(name, field.len());
+                info.text(name, &field);
+            } else {
+                w.write_all(&field)?;
+            }
+        }
+        require(separated, "Mailbox message has no header terminator.")?;
+        loop {
+            let Some(next) = read_line(&mut src)? else {
+                return Ok(());
+            };
+            if next.starts_with(b"From ") {
+                line = next;
+                break;
+            }
+            w.write_all(&next)?;
+        }
+    }
+}
+
+fn local_name(name: &[u8]) -> &[u8] {
+    name.rsplit(|&b| b == b':').next().unwrap_or(name)
+}
+
+fn drop_feed(name: &[u8], rss: bool) -> bool {
+    let local = local_name(name);
+    if rss {
+        local.eq_ignore_ascii_case(b"generator")
+            || local.eq_ignore_ascii_case(b"managingEditor")
+            || local.eq_ignore_ascii_case(b"webMaster")
+            || local.eq_ignore_ascii_case(b"lastBuildDate")
+    } else {
+        local.eq_ignore_ascii_case(b"generator")
+    }
+}
+
+fn discard_comment(src: &mut Ahead<impl BufRead>) -> io::Result<usize> {
+    require(
+        src.pull(4)? >= 4 && src.bytes().starts_with(b"<!--"),
+        "Broken comment.",
+    )?;
+    src.advance(4);
+    let mut n = 4usize;
+    loop {
+        require(src.pull(3)? >= 3, "Unclosed comment.")?;
+        if src.bytes().starts_with(b"-->") {
+            src.advance(3);
+            return Ok(n + 3);
+        }
+        src.advance(1);
+        n += 1;
+        require(n <= MAX_TAG, "Comment is too large.")?;
+    }
+}
+
+fn skip_feed_element(src: &mut Ahead<impl BufRead>, name: &[u8]) -> io::Result<usize> {
+    let mut depth = 1i32;
+    let mut n = 0usize;
+    while depth > 0 {
+        if src.pull(1)? == 0 {
+            return Err(invalid("Unclosed feed element."));
+        }
+        if src.pull(4)? >= 4 && src.bytes().starts_with(b"<!--") {
+            n += discard_comment(src)?;
+            continue;
+        }
+        if src.bytes()[0] != b'<' {
+            src.advance(1);
+            n += 1;
+            require(n <= 2 * 1024 * 1024, "Feed element is too large.")?;
+            continue;
+        }
+        let tag = read_tag(src)?;
+        n += tag.len();
+        let current = tag_name(&tag);
+        if is_end(&tag) {
+            if local_name(current).eq_ignore_ascii_case(local_name(name)) {
+                depth -= 1;
+            }
+        } else if local_name(current).eq_ignore_ascii_case(local_name(name)) && !is_empty(&tag) {
+            depth += 1;
+        }
+    }
+    Ok(n)
+}
+
+pub(super) fn feed(r: &mut impl BufRead, w: &mut impl Write, info: &mut Report) -> io::Result<()> {
+    let rss = info.format == "RSS";
+    let mut src = Ahead::new(r);
+    copy_bom(&mut src, w)?;
+    loop {
+        if src.pull(1)? == 0 {
+            return Ok(());
+        }
+        if src.pull(4)? >= 4 && src.bytes().starts_with(b"<!--") {
+            drop_comment(&mut src, info)?;
+            continue;
+        }
+        if src.pull(9)? >= 9 && src.bytes().starts_with(b"<![CDATA[") {
+            copy_cdata(&mut src, w)?;
+            continue;
+        }
+        if src.bytes()[0] != b'<' {
+            src.copy(1, w)?;
+            continue;
+        }
+        let tag = read_tag(&mut src)?;
+        let name = tag_name(&tag).to_vec();
+        if !is_end(&tag) && drop_feed(&name, rss) {
+            let mut n = tag.len();
+            if !is_empty(&tag) {
+                n += skip_feed_element(&mut src, &name)?;
+            }
+            let label = String::from_utf8_lossy(local_name(&name));
+            info.block(&label, n);
+            continue;
+        }
+        w.write_all(&tag)?;
+    }
 }

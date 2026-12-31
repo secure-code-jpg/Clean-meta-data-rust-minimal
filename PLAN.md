@@ -17,7 +17,7 @@
 | [rustix 1.1.4](https://docs.rs/rustix/1.1.4/rustix/fs/) | Directory-relative Linux file operations | Use no-follow opens, exclusive creation, rename and cleanup. |
 | [kamadak-exif 0.6.1](https://docs.rs/kamadak-exif/0.6.1/exif/) | Decode common camera, location and time fields for the sidebar | Preview only. Limit input to the first sampled EXIF block. |
 | [crc32fast 1.5.0](https://docs.rs/crc32fast/1.5.0/crc32fast/) | Verify PNG checksums while streaming each chunk | Check dropped chunks too. |
-| [zip 9.0.5](https://docs.rs/zip/9.0.5/) | Read and rewrite Office packages | Stored and Deflate entries only, without extraction to disk. |
+| [zip 9.0.5](https://docs.rs/zip/9.0.5/) | Read and rewrite ZIP containers, including Office packages | Stored and Deflate entries only, without extraction to disk. |
 | [quick-xml 0.41.0](https://docs.rs/quick-xml/0.41.0/) | Read property fields and identify OpenDocument encryption markers | Bound XML size and depth, reject DTDs and reuse the existing dependency version. |
 
 [Cargo.lock](Cargo.lock) pins transitive dependencies. Rust's standard library supplies the worker thread, atomics, bounded buffering and path handling. The project forbids unsafe code in its own crates. The runtime supplies Wayland and Mesa. No external tag-removal executables are invoked.

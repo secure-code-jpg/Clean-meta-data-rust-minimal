@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Ordinary unsigned OOXML and OpenDocument packages. Never extract files to disk.
 use super::*;
+use ::zip::{write::SimpleFileOptions, CompressionMethod, ZipArchive, ZipWriter};
 use quick_xml::{events::Event, Reader};
 use std::collections::HashSet;
-use zip::{write::SimpleFileOptions, CompressionMethod, ZipArchive, ZipWriter};
 
 const CORE:&[u8]=br#"<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties"/>"#;
 const APP:&[u8]=br#"<Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties"/>"#;
