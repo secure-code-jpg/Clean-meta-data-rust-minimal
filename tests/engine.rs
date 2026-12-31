@@ -359,3 +359,182 @@ fn many_files_flatten_safely_and_same_names_remain_distinct() {
         );
     }
 }
+
+#[test]
+fn netpbm_comments_never_consume_raster_bytes(){
+    for (header,raster) in [
+        ("P1\n2 1\n",&b"01\n"[..]),("P2\n1 1\n255\n",b"35\n"),
+        ("P3\n1 1\n255\n",b"1 2 3\n"),("P4\n8 1\n",b"#"),("P5\n1 1\n255\n",b"#"),
+        ("P6\n1 1\n255\n",b"#\n "),("P7\nWIDTH 1\nHEIGHT 1\nDEPTH 3\nMAXVAL 255\nTUPLTYPE RGB\nENDHDR\n",b"#\n "),
+    ]{
+        let mut tagged=header.as_bytes().to_vec();
+        tagged.splice(3..3,b"#private\n".iter().copied());
+        tagged.extend_from_slice(raster);
+        let expected=if header.starts_with("P7"){header.to_owned()}else{header.replacen('\n',"\n\n",1)};
+        let clean=[expected.as_bytes(),raster].concat();
+        let report=verify(&tagged,&clean);
+        assert!(report.rows.iter().any(|(_,v)|v=="private"));
+    }
+    assert!(filtered(b"P6\n800 500\n255\nshort").is_err());
+    assert!(filtered(b"P6\n1 1\n255\nabcEXTRA").is_err());
+}
+
+#[test]
+fn au_annotation_is_removed_without_touching_audio(){
+    let mut clean=b".snd".to_vec();
+    for field in [24u32,4,2,8000,1]{clean.extend_from_slice(&field.to_be_bytes());}
+    clean.extend_from_slice(&[1,2,3,4]);
+    let mut tagged=clean.clone();
+    tagged[7]=32;tagged.splice(24..24,b"private\0".iter().copied());
+    verify(&tagged,&clean);
+    tagged[7]=18;
+    assert!(filtered(&tagged).is_err());
+}
+
+fn chunk_audio(magic:&[u8;4],tagged:bool)->Vec<u8>{
+    let wav=magic==b"WAVE";
+    let mut data=if wav{b"RIFF".to_vec()}else{b"FORM".to_vec()};
+    let size=|n:usize|if wav{(n as u32).to_le_bytes()}else{(n as u32).to_be_bytes()};
+    data.extend_from_slice(&[0;4]);
+    data.extend_from_slice(magic);
+    let mut add=|key:&[u8;4],payload:&[u8]|{
+        data.extend_from_slice(key);
+        data.extend_from_slice(&size(payload.len()));
+        data.extend_from_slice(payload);
+        if payload.len()%2==1{data.push(0);}
+    };
+    if wav{
+        add(b"fmt ",&[1,0,1,0,64,31,0,0,64,31,0,0,1,0,8,0]);
+        if tagged{add(b"LIST",b"INFOINAM\x07\0\0\0private\0");add(b"bext",b"owner");}
+        add(b"data",&[0,1,2,3]);
+    }else{
+        let mut comm=vec![0,1,0,0,0,4,0,8,64,11,250,0,0,0,0,0,0,0];
+        if magic==b"AIFC" {add(b"FVER",&[0xa2,0x80,0x51,0x40]);comm.extend_from_slice(b"NONE\0\0");}
+        add(b"COMM",&comm);
+        if tagged{add(b"AUTH",b"private");add(b"ANNO",b"location");}
+        add(b"SSND",&[0,0,0,0,0,0,0,0,0,1,2,3]);
+    }
+    let n=data.len()-8;
+    data[4..8].copy_from_slice(&size(n));
+    data
+}
+
+#[test]
+fn audio_chunk_sizes_include_padding_and_follow_byte_order(){
+    for magic in [b"WAVE",b"AIFF",b"AIFC"]{
+        let mut tagged=chunk_audio(magic,true);
+        let expected=chunk_audio(magic,false);
+        assert_eq!(verify(&tagged,&expected).blocks,2);
+        tagged.pop();
+        assert!(filtered(&tagged).is_err());
+    }
+}
+
+#[test]
+fn mp3_removes_both_id3_versions_and_ape_but_keeps_every_frame(){
+    let mut data=fixture!("sample.mp3");
+    let audio=data[68..].to_vec();
+    let mut ape=[0u8;32];
+    ape[..8].copy_from_slice(b"APETAGEX");
+    ape[8..12].copy_from_slice(&2000u32.to_le_bytes());
+    ape[12]=32;
+    data.extend_from_slice(&ape);
+    data.extend_from_slice(b"TAG");
+    data.extend_from_slice(&[0;125]);
+    let report=verify(&data,&audio);
+    assert_eq!(report.blocks,3);
+    assert!(report.rows.iter().any(|(k,v)|k=="Artist"&&v.contains("PERSONAL_TAG")));
+    data[7]=0xff;
+    assert!(filtered(&data).is_err());
+    assert!(filtered(&audio[..audio.len()-1]).is_err());
+}
+
+#[test]
+fn ogg_comments_removed_without_moving_setup_or_audio_packets(){
+    for (mut input,format,sig) in [(fixture!("sample.opus"),"Ogg Opus",&b"OpusTags"[..]),
+        (fixture!("sample.ogg"),"Ogg Vorbis",b"\x03vorbis")]{
+        let report=plain_clean::formats::inspect(&mut Cursor::new(&input)).unwrap();
+        assert_eq!(report.format,format);
+        assert!(report.rows.iter().any(|(_,v)|v=="PERSONAL_TAG"));
+        let (_,out)=filtered(&input).unwrap();
+        assert_eq!(out.len(),input.len());
+        assert!(!out.windows(12).any(|v|v==b"PERSONAL_TAG"));
+        let pos=input.windows(sig.len()).position(|s|s==sig).unwrap();
+        let packet_size=if format=="Ogg Opus"{84}else{86};
+        assert_eq!(&out[pos+packet_size..],&input[pos+packet_size..]);
+        assert_eq!(filtered(&out).unwrap().0.blocks,0);
+        input[pos+12]^=1;
+        assert!(filtered(&input).is_err());
+    }
+}
+
+fn package(kind:&str,extra:Option<&str>)->Vec<u8>{
+    use std::io::Write;
+    use zip::{ZipWriter,CompressionMethod,write::SimpleFileOptions};
+    let mut zip=ZipWriter::new(Cursor::new(Vec::new()));
+    let mut add=|name:&str,data:&str|{
+        let method=if name=="mimetype"{CompressionMethod::Stored}else{CompressionMethod::Deflated};
+        zip.start_file(name,SimpleFileOptions::default().compression_method(method)).unwrap();
+        zip.write_all(data.as_bytes()).unwrap();
+    };
+    let properties=r#"<properties><author>PERSONAL_TAG</author></properties>"#;
+    if kind.starts_with("OD"){
+        let suffix=match kind{"ODT"=>"text","ODS"=>"spreadsheet",_=>"presentation"};
+        add("mimetype",&format!("application/vnd.oasis.opendocument.{suffix}"));
+        add("META-INF/manifest.xml",if extra==Some("encrypted"){"<manifest><encryption-data/></manifest>"}else{"<manifest/>"});
+        add("content.xml","<document>preserved</document>");
+        add("meta.xml",properties);
+    }else{
+        add("[Content_Types].xml","<Types/>");
+        add("_rels/.rels","<Relationships/>");
+        add(match kind{"DOCX"=>"word/document.xml","XLSX"=>"xl/workbook.xml",_=>"ppt/presentation.xml"},"<document>preserved</document>");
+        for file in ["docProps/core.xml","docProps/app.xml","docProps/custom.xml"] {add(file,properties);}
+    }
+    if let Some(extra)=extra{add(extra,"extra");}
+    zip.finish().unwrap().into_inner()
+}
+
+#[test]
+fn all_office_properties_cleaned_without_changing_content(){
+    use std::io::Read;
+    for kind in ["DOCX","XLSX","PPTX","ODT","ODS","ODP"]{
+        let data=package(kind,None);
+        let preview=plain_clean::formats::inspect(&mut Cursor::new(&data)).unwrap();
+        assert!(preview.rows.iter().any(|(k,v)|k=="author"&&v=="PERSONAL_TAG"));
+        let (info,clean)=filtered(&data).unwrap();
+        assert_eq!(info.format,kind);
+        assert_eq!(info.blocks,if kind.starts_with("OD"){1}else{3});
+        let mut archive=zip::ZipArchive::new(Cursor::new(&clean)).unwrap();
+        let mut preserved=false;
+        for i in 0..archive.len(){
+            let mut s=String::new();
+            archive.by_index(i).unwrap().read_to_string(&mut s).unwrap();
+            assert!(!s.contains("PERSONAL_TAG"));
+            preserved|=s=="<document>preserved</document>";
+        }
+        assert!(preserved);
+        let (second,again)=filtered(&clean).unwrap();
+        assert_eq!(second.blocks,0);
+        assert_eq!(again,clean);
+    }
+}
+
+#[test]
+fn risky_packages_are_rejected(){
+    for name in ["_xmlsignatures/sig1.xml","word/vbaProject.bin","../escape"]{
+        assert!(filtered(&package("DOCX",Some(name))).is_err());
+    }
+    assert!(filtered(&package("ODT",Some("encrypted"))).is_err());
+    let mut truncated=package("XLSX",None);
+    truncated.pop();
+    assert!(filtered(&truncated).is_err());
+}
+
+#[test]
+fn cleanup_keeps_real_audio_decodable(){
+    let Ok(folder)=std::env::var("PLAIN_CLEAN_AUDIO_CHECK") else {return};
+    for (file,input) in [("sample.mp3",fixture!("sample.mp3")),("sample.opus",fixture!("sample.opus")),("sample.ogg",fixture!("sample.ogg"))] {
+        let (_,clean)=filtered(&input).unwrap();
+        fs::write(Path::new(&folder).join(file),clean).unwrap();
+    }
+}
