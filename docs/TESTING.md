@@ -1,0 +1,18 @@
+# Verification
+
+GitHub Actions is the build and test environment. The workflow checks the manifest, license, lockfile, source formatting, all Rust targets and Clippy. A separate job builds an x86_64 Flatpak from the locked crates, installs it, checks its permissions and launches it under Sway on a headless Wayland output. Its artifact includes the bundle, checksum, permissions and startup screenshot on success. The idle sample, when available, covers a short period on a CI runner.
+
+The [fixture directory](../tests/fixtures) stores tiny hex-encoded images and a short silent FLAC. The tests insert synthetic tags, compare the filtered bytes with the expected payload and verify a second cleaning pass changes nothing. The filesystem tests use disposable directories.
+
+## Real desktop checks
+
+Use only disposable copies. Test on a Wayland desktop with a working file chooser backend.
+
+1. Run `flatpak info --show-permissions io.github.secure_code_jpg.plain-clean`. Confirm Wayland is the only requested socket and no home, device, network or IPC grant appears.
+2. Open two images. Check camera, comment or GPS fields in the sidebar. Cancel the destination dialog and confirm no files changed.
+3. Save a single copy under a new name. Try an existing name and confirm the app refuses to overwrite it. Reopen the saved file, inspect tags and check rotation, colors and playback.
+4. Open a folder with nested media, hidden files, an unsupported document and a symlink. Save to a different folder. Check relative names, skip counts and duplicate handling. Cancel a large batch and check that finished files remain.
+5. Decline the in-place prompt, then confirm on a disposable writable file. Reopen and compare it with the backup. Repeat on a read-only grant and confirm the original survives.
+6. Check that a missing portal causes a clear error. Confirm no direct file browser opens. Repeat the flow with GNOME and KDE backends.
+
+Headless startup does not exercise a human granting or denying a portal request. Record backend and portal versions when reporting problems.

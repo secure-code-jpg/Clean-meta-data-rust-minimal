@@ -1,2 +1,47 @@
-# Clean-meta-data-rust-minimal
-Clean-meta-data-rust-minimal
+# plain-clean
+
+A small offline metadata cleaner for **Linux, Wayland and Flatpak**. Written in Rust with egui. Licensed under [GPL-3.0-only](LICENSE).
+
+The only additional Flatpak permission is `--socket=wayland`. The desktop file portal handles both input and output. The app has no network, home, host filesystem, device, X11 or shared IPC permission.
+
+## Install
+
+Open a successful [Linux checks run](https://github.com/secure-code-jpg/Clean-meta-data-rust-minimal/actions/workflows/check.yml) for `main`. Download the **plain-clean-Linux-x86_64** artifact while signed in to GitHub. Extract the ZIP and run these commands in the extracted directory.
+
+```sh
+sha256sum --check SHA256SUMS
+flatpak install --user flathub org.freedesktop.Platform//25.08
+flatpak install --user --bundle ./plain-clean.flatpak
+flatpak run io.github.secure_code_jpg.plain-clean
+```
+
+This assumes you have Flatpak, a configured Flathub remote, a Wayland session and a working XDG Desktop Portal file chooser. This is a development bundle from GitHub Actions. There is no published Flathub app. A checksum in the same archive detects accidental damage. Check the GitHub repository, run and revision before trusting a build.
+
+## Clean a file or folder
+
+1. Select **Open files** for one or more files, or **Open folder** to scan visible files recursively. Each new selection replaces the list. The scan checks file signatures and skips unsupported entries, hidden descendants and symlinks.
+2. Select a row. **Current metadata** shows the source size, removable blocks and readable fields. Binary or compressed fields may show only their type and size. **Remove selected** drops a row from the list without deleting the file.
+3. **Save clean copies** opens another portal. Pick a fresh filename for one file or an output folder for a batch. Batch copies preserve relative subfolders and add `-clean`, then a number if needed. Existing files are never overwritten in this mode.
+4. Alternatively, **Replace originals** asks for confirmation and affects every listed file. Keep backups. A read-only grant, a hard link or a portal that cannot rename a temporary sibling can prevent replacement. Use copies in that case.
+
+Cancel stops pending work. Completed files stay saved. Select a failed row for details. The sidebar keeps showing the source after saving a copy. An in-place edit reloads the selected original.
+
+## Coverage
+
+| Input | Removed | Preserved or declined |
+| --- | --- | --- |
+| JPEG, including progressive | EXIF and GPS, XMP, IPTC, ICC, comments, embedded thumbnails and other application data | Preserves coded scans and color transform. Rejects MPF and trailing data. |
+| PNG | Text, XMP, EXIF, ICC, physical dimensions, time and unrecognized ancillary chunks | Checks CRCs. Preserves image, palette, transparency, standard rendering and animation chunks. |
+| Still WebP | EXIF, XMP, ICC and private chunks | Rewrites RIFF length and feature flags. Rejects animation. |
+| GIF | Comments and application extensions other than recognized loop controls | Keeps frames, delays, looping and rendered text. |
+| Native FLAC | Vorbis comments, pictures, application blocks, padding and seek tables | Keeps STREAMINFO and coded audio. Declines cue sheets and common appended tags. Removing seek tables may slow seeking. |
+
+No image or audio re-encoding. Stripping EXIF orientation and ICC profiles can change display rotation or color. **This tool targets embedded tags.** Filenames, visible content, audio, filesystem history, backups and hidden data in the media itself may still identify someone. Other formats are skipped. See [security and limits](SECURITY.md).
+
+## Implementation
+
+One background job handles portal dialogs and streaming I/O. Progress is sampled at most once per second. Input events remain responsive. There is no idle polling timer. The file list draws only rows in view. Cleaning uses 64 KiB input and output buffers. The sidebar caps previews at 48 rows.
+
+All compilation, testing and Flatpak packaging run on GitHub Actions. The [workflow](.github/workflows/check.yml) checks the locked dependencies, formats, tests and lints the Rust code. The Flatpak job vendors the pinned sources, builds offline, installs the bundle and checks its permissions and startup under a headless Wayland compositor.
+
+[Packages and design](PLAN.md) · [Progress](PROGRESS.md) · [Manual checks](docs/TESTING.md) · [Contributor instructions](AGENTS.md)

@@ -353,6 +353,9 @@ fn many_files_flatten_safely_and_same_names_remain_distinct() {
     let outputs: Vec<_> = fs::read_dir(out).unwrap().collect();
     assert_eq!(outputs.len(), 32);
     for entry in outputs {
-        assert_eq!(fs::read(entry.unwrap().path()).unwrap(), fixture!("image.png"));
+        assert_eq!(
+            fs::read(entry.unwrap().path()).unwrap(),
+            fixture!("image.png")
+        );
     }
 }

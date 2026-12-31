@@ -24,7 +24,7 @@ jobs:
       - name: Install Linux build and display tools
         run: |
           sudo apt-get update -qq
-          sudo apt-get install --no-install-recommends -y flatpak flatpak-builder desktop-file-utils sway grim dbus-daemon
+          sudo apt-get install --no-install-recommends -y flatpak flatpak-builder desktop-file-utils librsvg2-common sway grim dbus-daemon
           desktop-file-validate data/*.desktop
       - name: Install Freedesktop SDK and Rust
         run: |

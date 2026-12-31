@@ -2,8 +2,8 @@
 # Run under dbus-run-session on an isolated GitHub runner with no real display.
 set -eu
 id=io.github.secure_code_jpg.plain-clean
-flatpak --user install --noninteractive -y --bundle dist/plain-clean.flatpak
-flatpak --user info --show-permissions "$id" | tee dist/permissions.txt
+flatpak install --user --noninteractive -y --bundle dist/plain-clean.flatpak
+flatpak info --user --show-permissions "$id" | tee dist/permissions.txt
 grep -Eq '^sockets=wayland;?$' dist/permissions.txt
 if grep -Eq '^(shared|devices|filesystems|features)=.+' dist/permissions.txt; then exit 1; fi
 export WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 WLR_RENDERER=pixman
@@ -26,7 +26,7 @@ socket=$(find "$XDG_RUNTIME_DIR" -maxdepth 1 -type s -name 'wayland-*' | head -n
 test -n "$socket"
 WAYLAND_DISPLAY=$(basename "$socket")
 export WAYLAND_DISPLAY
-flatpak --user run "$id" &
+flatpak run --user "$id" &
 app=$!
 sleep 6
 kill -0 "$app"

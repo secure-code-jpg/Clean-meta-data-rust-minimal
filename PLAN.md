@@ -1,0 +1,42 @@
+# plain-clean design and libraries
+
+## Implementation order
+
+1. Draw the egui window with file selection on the left, current metadata on the right and actions below.
+2. Wire open files, recursive folder selection, preview, remove from list, clear, save copies, confirm replacement and cancel.
+3. Add one streaming filter per container. Start with JPEG and PNG, then still WebP, GIF and native FLAC.
+4. Verify each format with tagged media, malformed files and a second pass. Exercise file operations, the Wayland window and the installed Flatpak permission set on GitHub Actions.
+
+## Direct dependencies
+
+| Package | Purpose | Limits |
+| --- | --- | --- |
+| [eframe 0.33.3](https://docs.rs/eframe/0.33.3/eframe/) | Re-exports egui, hosts the window and draws via Glow | Default features disabled. Enable the standard font, Wayland and Glow. Mesa uses software rendering. |
+| [ashpd 0.12.3](https://docs.rs/ashpd/0.12.3/ashpd/) | XDG FileChooser requests over the sandbox's portal bus | Only local file URIs are accepted. No picker fallback. |
+| [futures-lite 2.6.1](https://docs.rs/futures-lite/2.6.1/futures_lite/) | Wait for a portal response on the worker | No UI-thread blocking or separate application async runtime. |
+| [rustix 1.1.4](https://docs.rs/rustix/1.1.4/rustix/fs/) | Directory-relative Linux file operations | Use no-follow opens, exclusive creation, rename and cleanup. |
+| [kamadak-exif 0.6.1](https://docs.rs/kamadak-exif/0.6.1/exif/) | Decode common camera, location and time fields for the sidebar | Preview only. Limit input to the first sampled EXIF block. |
+| [crc32fast 1.5.0](https://docs.rs/crc32fast/1.5.0/crc32fast/) | Verify PNG checksums while streaming each chunk | Check dropped chunks too. |
+
+[Cargo.lock](Cargo.lock) pins transitive dependencies. Rust's standard library supplies the worker thread, atomics, bounded buffering and path handling. The project forbids unsafe code in its own crates. The runtime supplies Wayland and Mesa. No external tag-removal executables are invoked.
+
+## Why the filters are local
+
+[img-parts](https://docs.rs/img-parts/) and [metastrip](https://docs.rs/metastrip/) offer convenient whole-buffer APIs. Our filters operate directly on segments and chunks, without loading large media into RAM. Inspecting and cleaning use the same parsers. The preview discards output, decodes a bounded sample and reports the number of matching blocks. A cleaner drops entire selected blocks even if the preview cannot decode their tags.
+
+## Candidates for later formats
+
+These libraries are research candidates. They are not included in the build.
+
+| Priority | Candidate | Before enabling writes |
+| --- | --- | --- |
+| MP3, WAV and Ogg | [Lofty](https://docs.rs/lofty/) | Account for multiple tag families, album art, prefixes and trailers. Compare decoded sound and seek behavior. |
+| Office and OpenDocument | [zip](https://docs.rs/zip/) and [quick-xml](https://docs.rs/quick-xml/) | Bound expansion and nesting. Handle relationships, author fields, revisions, signatures and embedded objects. |
+| PDF | [lopdf](https://docs.rs/lopdf/) | Remove document and XMP metadata, rewrite revisions and verify render equivalence. Reject encrypted or signed documents until safe. |
+| MP4 and M4A | [mp4ameta](https://docs.rs/mp4ameta/) | Map location, timed tracks, artwork and private atoms. Verify track offsets and playback. |
+
+Each addition needs a supported subset, size and memory limits, exact removal tests, a second clean pass, and an explicit refusal path for variants the app cannot safely rewrite.
+
+## References
+
+[Flatpak sandbox permissions](https://docs.flatpak.org/en/latest/sandbox-permissions.html) · [XDG FileChooser](https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.FileChooser.html) · [PNG](https://www.w3.org/TR/png-3/) · [WebP](https://developers.google.com/speed/webp/docs/riff_container) · [GIF](https://www.w3.org/Graphics/GIF/spec-gif89a.txt) · [FLAC](https://www.rfc-editor.org/rfc/rfc9639.html)
