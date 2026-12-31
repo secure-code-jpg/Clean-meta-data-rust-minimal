@@ -37,7 +37,7 @@ second="$PWD/target/Forest 2.pgm"
 printf 'P5\n#Sample camera\n1 1\n255\nX' > "$first"
 printf 'P5\n#Second camera\n1 1\n255\nY' > "$second"
 sha256sum "$first" "$second" > target/originals.sha256
-G_MESSAGES_DEBUG=flatpak gio launch "$desktop" "$first" "$second"
+gio launch "$desktop" "$first" "$second"
 sleep 7
 flatpak ps --columns=application | grep -F "$id"
 grim dist/plain-clean.png

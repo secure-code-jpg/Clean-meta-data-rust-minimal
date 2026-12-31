@@ -11,7 +11,7 @@ No drag-and-drop import, recent-file database, telemetry, shell-based cleaner, f
 ## File safety
 
 - Use copies for valuable originals. New outputs use exclusive creation with mode 0600. Relative subdirectories are created with mode 0700. The filesystem and portal may impose additional restrictions.
-- Open directory components and files without following symlinks. Skip special files and symlinks. Check file identity, size, modification time and change time before writing and before accepting a result.
+- When the runtime document directory resolves to Flatpak’s fixed `/run/flatpak/doc` mount, open that mount directly. Open every user-selected directory component and file without following symlinks. Skip special files and symlinks. Check file identity, size, modification time and change time before writing and before accepting a result.
 - For in-place work, refuse read-only modes and hard links. Write a random sibling, flush and sync, recheck both objects, then rename. There is no fallback to truncating the original. Ownership, access controls, extended attributes and times may change. There is no undo.
 - Batch operations commit one file at a time. Cancelling stops future work. A crash, power loss or denied cleanup can leave an incomplete copy or temporary file. Never use in-place mode in a directory being modified by another program or an untrusted writer. A final identity check cannot eliminate every race with another writer.
 - Keep originals until you verify saved media. The parser checks container structure, not every bit of the compressed stream. This is not secure deletion, redaction or a guarantee of anonymity.

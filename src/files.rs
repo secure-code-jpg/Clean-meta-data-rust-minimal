@@ -119,6 +119,18 @@ fn descend(mut dir: File, components: std::path::Components<'_>, create: bool) -
 }
 
 fn directory(path: &Path) -> io::Result<File> {
+    // Flatpak aliases $XDG_RUNTIME_DIR/doc to a fixed mount. Open that mount
+    // directly and keep NOFOLLOW on every component provided by the caller.
+    if let Some(runtime) = std::env::var_os("XDG_RUNTIME_DIR") {
+        let docs = PathBuf::from(runtime).join("doc");
+        if let Ok(relative) = path.strip_prefix(&docs) {
+            let mount = Path::new("/run/flatpak/doc");
+            if docs.canonicalize().ok().as_deref() == Some(mount) {
+                let root = fs::open(mount, dir_flags(), Mode::empty())?;
+                return descend(root.into(), relative.components(), false);
+            }
+        }
+    }
     let mut components = path.components();
     if components.next() != Some(Component::RootDir) {
         return Err(invalid());
