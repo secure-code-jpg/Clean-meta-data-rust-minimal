@@ -17,7 +17,7 @@
 | [rustix 1.1.4](https://docs.rs/rustix/1.1.4/rustix/fs/) | Directory-relative Linux file operations | Use no-follow opens, exclusive creation, rename and cleanup. |
 | [kamadak-exif 0.6.1](https://docs.rs/kamadak-exif/0.6.1/exif/) | Decode common camera, location and time fields for the sidebar | Preview only. Limit input to the first sampled EXIF block. |
 | [crc32fast 1.5.0](https://docs.rs/crc32fast/1.5.0/crc32fast/) | Verify PNG checksums while streaming each chunk | Check dropped chunks too. |
-| [zip 8.6.0](https://docs.rs/zip/8.6.0/) | Read and rewrite Office packages | Stored and Deflate entries only, without extraction to disk. |
+| [zip 9.0.5](https://docs.rs/zip/9.0.5/) | Read and rewrite Office packages | Stored and Deflate entries only, without extraction to disk. |
 | [quick-xml 0.41.0](https://docs.rs/quick-xml/0.41.0/) | Read property fields and identify OpenDocument encryption markers | Bound XML size and depth, reject DTDs and reuse the existing dependency version. |
 
 [Cargo.lock](Cargo.lock) pins transitive dependencies. Rust's standard library supplies the worker thread, atomics, bounded buffering and path handling. The project forbids unsafe code in its own crates. The runtime supplies Wayland and Mesa. No external tag-removal executables are invoked.
@@ -34,6 +34,7 @@
 4. MP3 checks frame boundaries after removing supported leading and trailing tags.
 5. Ogg Opus and Ogg Vorbis use a page checksum and packet parser to replace comments without shifting audio or setup data.
 6. DOCX, XLSX, PPTX, ODT, ODS and ODP use bounded ZIP and XML parsing. Clean only standard property files and preserve other member contents.
+7. BMP, ICO, CUR, footer-bearing TGA, SVG, HTML, RTF, MIDI, one-member gzip, ustar and RFC 5322 mail use local scanners. No new crates. Each one keeps the bytes that are not metadata and refuses a variant it cannot bound.
 
 ## Candidates for later formats
 

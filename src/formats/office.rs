@@ -104,17 +104,17 @@ pub(super) fn filter(
     let mut total = 0u64;
     for i in 0..count {
         let member = archive.by_index(i).map_err(|_| bad())?;
-        let name = member.name();
+        let name = member.name().map_err(|_| bad())?;
         let lower = name.to_ascii_lowercase();
         if matches!(lower.as_str(), "meta.xml" | "meta-inf/manifest.xml") {
             require(
-                matches!(name, "meta.xml" | "META-INF/manifest.xml"),
+                matches!(name.as_ref(), "meta.xml" | "META-INF/manifest.xml"),
                 "Nonstandard OpenDocument path.",
             )?;
         }
         if lower.starts_with("docprops/") && lower.ends_with(".xml") {
             require(
-                property(name, false).is_some(),
+                property(&name, false).is_some(),
                 "Nonstandard Office properties.",
             )?;
         }
@@ -157,7 +157,8 @@ pub(super) fn filter(
         let mut mime = Vec::new();
         let first = archive.by_index(0).map_err(|_| bad())?;
         require(
-            first.name() == "mimetype" && first.compression() == CompressionMethod::Stored,
+            first.name().map_err(|_| bad())?.as_ref() == "mimetype"
+                && first.compression() == CompressionMethod::Stored,
             "Invalid OpenDocument header.",
         )?;
         first.take(128).read_to_end(&mut mime)?;
@@ -185,8 +186,9 @@ pub(super) fn filter(
     };
     for i in 0..count {
         let mut entry = archive.by_index(i).map_err(|_| bad())?;
-        let replacement = property(entry.name(), odf);
-        if replacement.is_none() && !(odf && entry.name() == "META-INF/manifest.xml") {
+        let name = entry.name().map_err(|_| bad())?.into_owned();
+        let replacement = property(&name, odf);
+        if replacement.is_none() && !(odf && name == "META-INF/manifest.xml") {
             continue;
         }
         let mut bytes = Vec::new();
@@ -197,7 +199,7 @@ pub(super) fn filter(
         )?;
         let changed = replacement.is_some_and(|v| v != bytes);
         if changed {
-            info.block(entry.name(), bytes.len());
+            info.block(&name, bytes.len());
         }
         xml(&bytes, info, changed)?;
     }
@@ -205,18 +207,15 @@ pub(super) fn filter(
         let mut writer = ZipWriter::new(w);
         for i in 0..count {
             let mut entry = archive.by_index(i).map_err(|_| bad())?;
+            let name = entry.name().map_err(|_| bad())?.into_owned();
             let options = SimpleFileOptions::default().compression_method(entry.compression());
             if entry.is_dir() {
                 require(entry.size() == 0, "Invalid directory member.")?;
-                writer
-                    .add_directory(entry.name(), options)
-                    .map_err(|_| bad())?;
+                writer.add_directory(&*name, options).map_err(|_| bad())?;
                 continue;
             }
-            writer
-                .start_file(entry.name(), options)
-                .map_err(|_| bad())?;
-            if let Some(data) = property(entry.name(), odf) {
+            writer.start_file(&*name, options).map_err(|_| bad())?;
+            if let Some(data) = property(&name, odf) {
                 writer.write_all(data)?;
             } else {
                 let n = entry.size();

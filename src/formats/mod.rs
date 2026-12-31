@@ -1,14 +1,22 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Streaming container filters. Preview and cleaning share the same rules.
 mod audio;
+mod bmp;
 mod flac;
 mod gif;
+mod gzip;
+mod ico;
 mod jpeg;
+mod markup;
+mod midi;
 mod mp3;
 mod netpbm;
 mod office;
 mod ogg;
 mod png;
+mod rtf;
+mod tar;
+mod tga;
 mod webp;
 
 use crate::plain;
@@ -143,8 +151,8 @@ fn sample(r: &mut impl BufRead, len: usize, capture: bool) -> io::Result<Vec<u8>
     Ok(buf)
 }
 
-pub fn sniff(r: &mut impl Read) -> io::Result<Option<&'static str>> {
-    let mut bytes = [0; 12];
+pub fn sniff(r: &mut (impl Read + Seek)) -> io::Result<Option<&'static str>> {
+    let mut bytes = [0; 4096];
     let mut n = 0;
     while n < bytes.len() {
         let len = r.read(&mut bytes[n..])?;
@@ -153,7 +161,13 @@ pub fn sniff(r: &mut impl Read) -> io::Result<Option<&'static str>> {
         }
         n += len;
     }
-    Ok(detect(&bytes[..n]))
+    if let Some(kind) = detect(&bytes[..n]) {
+        return Ok(Some(kind));
+    }
+    if tga::matches(r)? {
+        return Ok(Some("TGA"));
+    }
+    Ok(None)
 }
 
 pub fn detect(bytes: &[u8]) -> Option<&'static str> {
@@ -167,6 +181,16 @@ pub fn detect(bytes: &[u8]) -> Option<&'static str> {
         Some("GIF")
     } else if bytes.starts_with(b"fLaC") {
         Some("FLAC")
+    } else if bytes.starts_with(b"\x1f\x8b\x08") && bytes.get(3).is_some_and(|b| b & 0xe0 == 0) {
+        Some("GZIP")
+    } else if bmp::prefix(bytes) {
+        Some("BMP")
+    } else if ico::prefix(bytes) {
+        Some("ICO")
+    } else if bytes.starts_with(b"\0\0\x02\0") && ico::count_ok(bytes) {
+        Some("CUR")
+    } else if bytes.starts_with(b"MThd") {
+        Some("MIDI")
     } else if bytes.starts_with(b".snd") {
         Some("AU")
     } else if bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WAVE") {
@@ -191,8 +215,10 @@ pub fn detect(bytes: &[u8]) -> Option<&'static str> {
             b'7' => Some("PAM"),
             _ => None,
         }
+    } else if tar::prefix(bytes) {
+        Some("TAR")
     } else {
-        None
+        markup::text_kind(bytes)
     }
 }
 
@@ -225,6 +251,16 @@ pub fn process<R: BufRead + Seek, W: Write + Seek>(
         "MP3" => mp3::filter(r, w, &mut info)?,
         "Ogg" => ogg::filter(r, w, &mut info)?,
         "Office" => office::filter(r, w, &mut info)?,
+        "GZIP" => gzip::filter(r, w, &mut info)?,
+        "BMP" => bmp::filter(r, w, &mut info)?,
+        "ICO" | "CUR" => ico::filter(r, w, &mut info)?,
+        "MIDI" => midi::filter(r, w, &mut info)?,
+        "TAR" => tar::filter(r, w, &mut info)?,
+        "TGA" => tga::filter(r, w, &mut info)?,
+        "SVG" => markup::svg(r, w, &mut info)?,
+        "HTML" => markup::html(r, w, &mut info)?,
+        "RTF" => rtf::filter(r, w, &mut info)?,
+        "EML" => markup::eml(r, w, &mut info)?,
         _ => unreachable!(),
     }
     require(
@@ -252,4 +288,67 @@ pub fn inspect(r: &mut (impl BufRead + Seek)) -> io::Result<Report> {
         }
     }
     process(r, &mut Discard, true)
+}
+
+/// A small read-ahead window. Filters that scan text must work when the
+/// caller only fills a few bytes at a time.
+struct Ahead<R> {
+    inner: R,
+    buf: Vec<u8>,
+    pos: usize,
+}
+
+impl<R: BufRead> Ahead<R> {
+    fn new(inner: R) -> Self {
+        Self {
+            inner,
+            buf: Vec::new(),
+            pos: 0,
+        }
+    }
+
+    fn available(&self) -> usize {
+        self.buf.len() - self.pos
+    }
+
+    fn bytes(&self) -> &[u8] {
+        &self.buf[self.pos..]
+    }
+
+    fn pull(&mut self, want: usize) -> io::Result<usize> {
+        while self.available() < want {
+            let chunk = self.inner.fill_buf()?;
+            if chunk.is_empty() {
+                break;
+            }
+            let n = chunk.len().min(SAMPLE);
+            self.buf.extend_from_slice(&chunk[..n]);
+            self.inner.consume(n);
+        }
+        Ok(self.available())
+    }
+
+    fn advance(&mut self, n: usize) {
+        self.pos += n;
+        if self.pos >= SAMPLE && self.pos * 2 >= self.buf.len() {
+            self.buf.drain(..self.pos);
+            self.pos = 0;
+        }
+    }
+
+    fn copy(&mut self, n: usize, w: &mut impl Write) -> io::Result<()> {
+        w.write_all(&self.bytes()[..n])?;
+        self.advance(n);
+        Ok(())
+    }
+
+    fn copy_rest(&mut self, w: &mut impl Write) -> io::Result<()> {
+        loop {
+            if self.available() == 0 && self.pull(1)? == 0 {
+                return Ok(());
+            }
+            let n = self.available().min(SAMPLE);
+            self.copy(n, w)?;
+        }
+    }
 }

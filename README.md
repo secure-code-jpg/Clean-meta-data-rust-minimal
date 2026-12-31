@@ -32,7 +32,7 @@ Cancel stops pending work. Completed files stay saved. Select a failed row for d
 
 ## Coverage
 
-The app recognizes these 22 formats. Unsupported variants can appear in the list and will return an error when inspected or cleaned.
+The app recognizes these 33 formats. Unsupported variants can appear in the list and will return an error when inspected or cleaned.
 
 | Input | Removed | Preserved or declined |
 | --- | --- | --- |
@@ -49,6 +49,16 @@ The app recognizes these 22 formats. Unsupported variants can appear in the list
 | Ogg Opus, Ogg Vorbis | Vendor, comments and pictures in the comment packet | Uses empty fields and zero padding to preserve page offsets. Checks page CRCs. Rejects chained and multiplexed streams. |
 | DOCX, XLSX, PPTX | Standard core, app and custom properties in `docProps/` | Preserves other package contents. Resets ZIP entry timestamps when repacking. |
 | ODT, ODS, ODP | Properties in `meta.xml` | Preserves the document content, styles and embedded objects. |
+| BMP | Resolution fields, an embedded ICC profile that does not overlap the pixels, and trailing bytes | Uncompressed and bitfield bitmaps only. Pixels are copied. |
+| ICO, CUR | Metadata chunks inside embedded PNG images | Rebuilds the directory when a PNG shrinks. Bitmap images inside the icon are copied. |
+| TGA | Image identifier, extension area, developer data and footer pointers | Requires a Truevision footer. Keeps the image, colormap and footer signature. |
+| SVG | Comments, `<metadata>` elements, and Inkscape or Sodipodi editor attributes | Leaves drawing elements and their other attributes byte for byte. |
+| HTML | Comments outside scripts and styles, plus author, generator and similar meta tags | Does not reformat the page or change visible text. |
+| RTF | Info, user, generator, revision, template and password groups | Copies the document body, including escaped braces. |
+| MIDI | Text, copyright, track name, lyrics, markers, cue points and sequencer-specific events | Keeps notes, tempo, time signature and timing. |
+| Gzip | Original filename, comment, extra field, modification time and source operating system | One member. The compressed payload and trailer are copied. |
+| TAR | User and group ids and names, modification time, and selected pax records | POSIX ustar only. File contents, names and modes stay. Sparse archives are rejected. |
+| EML | Transport and client headers such as `Received`, `Return-Path`, `Message-ID`, `User-Agent` and `X-*` | Keeps From, To, Subject, Date, MIME structure and the body. |
 
 **Office cleaning is limited to document properties.** Comments, tracked changes, author names in revisions, previews, hidden cells, macros outside recognized locations and embedded media can still expose information. Use copies and open the results before sharing. Signed, encrypted and macro-enabled documents are outside the supported subset.
 
