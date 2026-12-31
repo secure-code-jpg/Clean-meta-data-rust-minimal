@@ -2,7 +2,7 @@
 #![forbid(unsafe_code)]
 
 #[cfg(not(target_os = "linux"))]
-compile_error!("ClearTag requires Linux.");
+compile_error!("plain-clean requires Linux.");
 
 pub mod files;
 pub mod formats;

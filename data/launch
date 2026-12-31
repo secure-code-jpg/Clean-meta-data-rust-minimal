@@ -2,4 +2,4 @@
 set -eu
 # Use Mesa's software path. The sandbox has no GPU, X11 or shared IPC grants.
 export LIBGL_ALWAYS_SOFTWARE=1 LP_NUM_THREADS=1
-exec /app/libexec/cleartag
+exec /app/libexec/plain-clean

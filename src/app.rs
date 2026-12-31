@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 use crate::commands::{Command, Job, Reply};
-use cleartag::{files::Item, formats::Report};
 use eframe::egui::{self, Color32, Frame, RichText, Stroke, Ui};
+use plain_clean::{files::Item, formats::Report};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -28,7 +28,7 @@ fn button(text: &str, fill: Color32) -> egui::Button<'_> {
         .min_size(egui::vec2(80.0, 34.0))
         .corner_radius(7)
         .stroke(Stroke::new(
-            1.0,
+            1.0_f32,
             if fill == Color32::WHITE { LINE } else { fill },
         ))
         .fill(fill)
@@ -38,7 +38,7 @@ fn panel(fill: Color32) -> Frame {
     Frame::new()
         .fill(fill)
         .inner_margin(18)
-        .stroke(Stroke::new(1.0, LINE))
+        .stroke(Stroke::new(1.0_f32, LINE))
 }
 
 // A label with a cut corner and a punched hole. No font or texture asset needed.
@@ -53,7 +53,6 @@ fn logo(ui: &mut Ui, size: f32) {
             p(0.78, 0.21),
             p(0.78, 0.53),
             p(0.52, 0.79),
-            p(0.20, 0.47),
         ],
         MINT,
         Stroke::NONE,
@@ -143,7 +142,7 @@ impl App {
         }
     }
 
-    fn poll(&mut self, ctx: &egui::Context) {
+    fn poll(&mut self) {
         let Some(job) = &self.job else { return };
         if self.checked.elapsed() >= INTERVAL {
             self.progress = job.completed();
@@ -153,9 +152,6 @@ impl App {
                 self.finish(job.join());
             }
         }
-        if self.job.is_some() {
-            ctx.request_repaint_after(INTERVAL.saturating_sub(self.checked.elapsed()));
-        }
     }
 
     fn header(&mut self, ctx: &egui::Context) {
@@ -164,7 +160,7 @@ impl App {
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
                     logo(ui, 36.0);
-                    ui.label(RichText::new("ClearTag").strong().size(23.0));
+                    ui.label(RichText::new("plain-clean").strong().size(23.0));
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         ui.add_enabled_ui(self.job.is_none(), |ui| {
                             if ui.add(button("Open folder", Color32::WHITE)).clicked() {
@@ -325,7 +321,7 @@ impl App {
                         };
                         let row = egui::Button::new(RichText::new(format!("{prefix}{name}")).color(color))
                             .fill(if current { MINT } else { Color32::WHITE })
-                            .stroke(Stroke::new(1.0, if current { TEAL } else { LINE }))
+                            .stroke(Stroke::new(1.0_f32, if current { TEAL } else { LINE }))
                             .truncate();
                         if ui.add_sized([ui.available_width(), 31.0], row).on_hover_text(&name).clicked() {
                             self.selected = index;
@@ -358,7 +354,7 @@ impl App {
 
 impl eframe::App for App {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
-        self.poll(ctx);
+        self.poll();
         if ctx.input(|i| i.viewport().close_requested()) {
             if let Some(job) = &self.job {
                 if job.writing() {
@@ -377,6 +373,10 @@ impl eframe::App for App {
         self.queue(ctx);
         if self.confirm {
             self.confirm_edit(ctx);
+        }
+        // Include jobs created by a button in this frame, even with no further input.
+        if self.job.is_some() {
+            ctx.request_repaint_after(INTERVAL.saturating_sub(self.checked.elapsed()));
         }
     }
 }

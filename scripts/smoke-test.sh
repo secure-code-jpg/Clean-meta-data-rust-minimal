@@ -1,10 +1,10 @@
 #!/bin/sh
 # Run under dbus-run-session on an isolated GitHub runner with no real display.
 set -eu
-id=io.github.secure_code_jpg.ClearTag
-flatpak --user install --noninteractive -y --bundle dist/ClearTag.flatpak
+id=io.github.secure_code_jpg.plain-clean
+flatpak --user install --noninteractive -y --bundle dist/plain-clean.flatpak
 flatpak --user info --show-permissions "$id" | tee dist/permissions.txt
-grep -qx 'sockets=wayland;' dist/permissions.txt
+grep -Eq '^sockets=wayland;?$' dist/permissions.txt
 if grep -Eq '^(shared|devices|filesystems|features)=.+' dist/permissions.txt; then exit 1; fi
 export WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 WLR_RENDERER=pixman
 unset DISPLAY WAYLAND_DISPLAY
@@ -30,5 +30,7 @@ flatpak --user run "$id" &
 app=$!
 sleep 6
 kill -0 "$app"
-grim dist/ClearTag.png
+grim dist/plain-clean.png
+# Measure the idle GUI only. The compositor and packaging tools are separate processes.
+python3 scripts/idle.py | tee dist/idle.txt
 kill "$app"

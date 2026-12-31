@@ -5,7 +5,7 @@ import tomllib
 import xml.etree.ElementTree as ET
 
 root = pathlib.Path(__file__).resolve().parents[1]
-app = 'io.github.secure_code_jpg.ClearTag'
+app = 'io.github.secure_code_jpg.plain-clean'
 manifest = json.loads((root / f'{app}.json').read_text())
 assert manifest['app-id'] == app
 assert manifest['finish-args'] == ['--socket=wayland']

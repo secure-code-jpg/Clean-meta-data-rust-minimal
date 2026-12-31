@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-use cleartag::{
+use plain_clean::{
     files::{self, Item, Target},
     formats::{process, Report},
 };
@@ -36,7 +36,7 @@ fn filtered(bytes: &[u8]) -> std::io::Result<(Report, Vec<u8>)> {
 
 fn verify(bytes: &[u8], expected: &[u8]) -> Report {
     let mut peek = Cursor::new(bytes);
-    let preview = cleartag::formats::inspect(&mut peek).unwrap();
+    let preview = plain_clean::formats::inspect(&mut peek).unwrap();
     let (report, first) = filtered(bytes).unwrap();
     assert_eq!(first, expected, "media payload changed");
     assert_eq!(preview.blocks, report.blocks);
@@ -140,7 +140,7 @@ fn metadata_preview_and_untrusted_lengths_are_bounded() {
     assert!(preview.truncated && preview.rows.len() <= 48);
     file[33..37].copy_from_slice(&u32::MAX.to_be_bytes());
     assert!(filtered(&file).is_err());
-    assert_eq!(cleartag::plain("a\nb\u{202e}c"), "a b c");
+    assert_eq!(plain_clean::plain("a\nb\u{202e}c"), "a b c");
 }
 
 #[test]
@@ -215,7 +215,7 @@ impl Temp {
     fn new() -> Self {
         static NEXT: AtomicUsize = AtomicUsize::new(0);
         let dir = std::env::temp_dir().join(format!(
-            "cleartag-{}-{}",
+            "plain-clean-{}-{}",
             std::process::id(),
             NEXT.fetch_add(1, Ordering::Relaxed)
         ));
@@ -327,4 +327,32 @@ fn swapped_parent_symlink_is_refused() {
     symlink(&after, &dir).unwrap();
     assert!(files::clean(&item, &Target::Replace, &AtomicBool::new(false)).is_err());
     assert_eq!(fs::read(after.join("a")).unwrap(), tagged_png());
+}
+
+#[test]
+fn many_files_flatten_safely_and_same_names_remain_distinct() {
+    let temp = Temp::new();
+    let stop = AtomicBool::new(false);
+    let count = AtomicUsize::new(0);
+    let out = temp.0.join("output");
+    fs::create_dir(&out).unwrap();
+    let mut paths = Vec::new();
+    for i in 0..32 {
+        let from = temp.0.join(format!("source-{i}"));
+        fs::create_dir(&from).unwrap();
+        let path = from.join("shared.png");
+        fs::write(&path, tagged_png()).unwrap();
+        paths.push(path);
+    }
+    let (items, skipped) = files::discover(paths, false, &stop, &count).unwrap();
+    assert_eq!((items.len(), skipped), (32, 0));
+    let target = Target::Folder(out.clone());
+    for item in items {
+        files::clean(&item, &target, &stop).unwrap();
+    }
+    let outputs: Vec<_> = fs::read_dir(out).unwrap().collect();
+    assert_eq!(outputs.len(), 32);
+    for entry in outputs {
+        assert_eq!(fs::read(entry.unwrap().path()).unwrap(), fixture!("image.png"));
+    }
 }

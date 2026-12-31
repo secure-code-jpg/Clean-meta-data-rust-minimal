@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-use cleartag::{
+use plain_clean::{
     files::{self, Item, Target},
     formats::Report,
     portal::Picker,

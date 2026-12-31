@@ -357,7 +357,7 @@ fn destination(item: &Item, dest: &Target, parent: &File) -> io::Result<Pending>
         Target::Replace => {
             let mut nonce = [0; 16];
             File::open("/dev/urandom")?.read_exact(&mut nonce)?;
-            let name = format!(".cleartag-{:032x}.tmp", u128::from_ne_bytes(nonce));
+            let name = format!(".plain-clean-{:032x}.tmp", u128::from_ne_bytes(nonce));
             Pending::create(parent.try_clone()?, name.into())
         }
         Target::File(path) => {

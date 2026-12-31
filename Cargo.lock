@@ -440,18 +440,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "cleartag"
-version = "0.1.0"
-dependencies = [
- "ashpd",
- "crc32fast",
- "eframe",
- "futures-lite",
- "kamadak-exif",
- "rustix 1.1.4",
-]
-
-[[package]]
 name = "clipboard-win"
 version = "5.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1964,6 +1952,18 @@ name = "plain"
 version = "0.2.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b4596b6d070b27117e987119b4dac604f3c58cfb0b191112e24771b2faeac1a6"
+
+[[package]]
+name = "plain-clean"
+version = "0.1.0"
+dependencies = [
+ "ashpd",
+ "crc32fast",
+ "eframe",
+ "futures-lite",
+ "kamadak-exif",
+ "rustix 1.1.4",
+]
 
 [[package]]
 name = "png"

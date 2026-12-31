@@ -1,9 +1,9 @@
 [Desktop Entry]
 Type=Application
-Name=ClearTag
+Name=plain-clean
 Comment=Inspect and remove embedded image and audio metadata
-Icon=io.github.secure_code_jpg.ClearTag
-Exec=cleartag
+Icon=io.github.secure_code_jpg.plain-clean
+Exec=plain-clean
 Terminal=false
 Categories=Utility;
 Keywords=EXIF;XMP;metadata;privacy;JPEG;PNG;WebP;GIF;FLAC;

@@ -38,6 +38,6 @@ jobs:
           dbus-run-session -- scripts/smoke-test.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: ClearTag-Linux-x86_64
+          name: plain-clean-Linux-x86_64
           path: dist/
           if-no-files-found: error
