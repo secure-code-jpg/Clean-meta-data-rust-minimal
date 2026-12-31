@@ -1,14 +1,29 @@
 // SPDX-License-Identifier: GPL-3.0-only
-use cleartag::{files::{self, Item, Target}, formats::{process, Report}};
-use std::{fs, io::{BufReader, Cursor}, os::unix::fs::{symlink, DirBuilderExt, PermissionsExt},
-    path::{Path, PathBuf}, sync::atomic::{AtomicBool, AtomicUsize, Ordering}};
+use cleartag::{
+    files::{self, Item, Target},
+    formats::{process, Report},
+};
+use std::{
+    fs,
+    io::{BufReader, Cursor},
+    os::unix::fs::{symlink, DirBuilderExt, PermissionsExt},
+    path::{Path, PathBuf},
+    sync::atomic::{AtomicBool, AtomicUsize, Ordering},
+};
 
 fn hex(s: &str) -> Vec<u8> {
-    s.lines().flat_map(|line| (0..line.len()).step_by(2)
-        .map(|i| u8::from_str_radix(&line[i..i+2], 16).unwrap())).collect()
+    s.lines()
+        .flat_map(|line| {
+            (0..line.len())
+                .step_by(2)
+                .map(|i| u8::from_str_radix(&line[i..i + 2], 16).unwrap())
+        })
+        .collect()
 }
 macro_rules! fixture {
-    ($name:literal) => { hex(include_str!(concat!("fixtures/", $name, ".hex"))) };
+    ($name:literal) => {
+        hex(include_str!(concat!("fixtures/", $name, ".hex")))
+    };
 }
 
 fn filtered(bytes: &[u8]) -> std::io::Result<(Report, Vec<u8>)> {
@@ -34,7 +49,7 @@ fn verify(bytes: &[u8], expected: &[u8]) -> Report {
 
 fn segment(marker: u8, body: &[u8]) -> Vec<u8> {
     let mut v = vec![0xff, marker];
-    v.extend_from_slice(&((body.len()+2) as u16).to_be_bytes());
+    v.extend_from_slice(&((body.len() + 2) as u16).to_be_bytes());
     v.extend_from_slice(body);
     v
 }
@@ -43,31 +58,44 @@ fn segment(marker: u8, body: &[u8]) -> Vec<u8> {
 fn jpeg_exif_values_comments_iptc_and_xmp() {
     let original = fixture!("photo.jpg");
     let mut tagged = original.clone();
-    let exif = b"Exif\0\0II\x2a\0\x08\0\0\0\x01\0\x0f\x01\x02\0\x07\0\0\0\x1a\0\0\0\0\0\0\0Camera\0";
-    for (marker, payload) in [(0xe1, &exif[..]), (0xed, b"Photoshop 3.0\0owner"),
-        (0xe1, b"http://ns.adobe.com/xap/1.0/\0private"), (0xfe, b"Private comment")] {
+    let exif =
+        b"Exif\0\0II\x2a\0\x08\0\0\0\x01\0\x0f\x01\x02\0\x07\0\0\0\x1a\0\0\0\0\0\0\0Camera\0";
+    for (marker, payload) in [
+        (0xe1, &exif[..]),
+        (0xed, b"Photoshop 3.0\0owner"),
+        (0xe1, b"http://ns.adobe.com/xap/1.0/\0private"),
+        (0xfe, b"Private comment"),
+    ] {
         tagged.splice(2..2, segment(marker, payload));
     }
     let report = verify(&tagged, &original);
     assert_eq!(report.blocks, 4);
-    assert!(report.rows.iter().any(|(k,v)| k=="Make" && v.contains("Camera")));
+    assert!(report
+        .rows
+        .iter()
+        .any(|(k, v)| k == "Make" && v.contains("Camera")));
 }
 
 #[test]
 fn progressive_jpeg_finds_comments_across_scans_and_rejects_trailers() {
     let original = fixture!("progressive.jpg");
-    let second = original.windows(2).enumerate().filter(|(_, w)| *w == [0xff,0xda])
-        .nth(1).unwrap().0;
+    let second = original
+        .windows(2)
+        .enumerate()
+        .filter(|(_, w)| *w == [0xff, 0xda])
+        .nth(1)
+        .unwrap()
+        .0;
     let mut tagged = original.clone();
     tagged.splice(second..second, segment(0xfe, b"private"));
-    let pos = tagged.len()-2;
+    let pos = tagged.len() - 2;
     tagged.splice(pos..pos, segment(0xfe, b"late"));
     assert_eq!(verify(&tagged, &original).blocks, 2);
     tagged.push(0);
     assert!(filtered(&tagged).is_err());
 }
 
-fn png_chunk(name: &[u8;4], body: &[u8]) -> Vec<u8> {
+fn png_chunk(name: &[u8; 4], body: &[u8]) -> Vec<u8> {
     let mut v = (body.len() as u32).to_be_bytes().to_vec();
     v.extend_from_slice(name);
     v.extend_from_slice(body);
@@ -87,8 +115,14 @@ fn png_remove_ancillary_check_crc_and_reject_unknown_critical() {
     tagged.splice(33..33, png_chunk(b"iTXt", b"Title\0\0\0\0\0A title"));
     tagged.splice(33..33, png_chunk(b"zTXt", b"Key\0\0compressed data"));
     let report = verify(&tagged, &original);
-    assert!(report.rows.iter().any(|(k,v)| k=="Author" && v=="Test person"));
-    assert!(report.rows.iter().any(|(k,v)| k=="Title" && v=="A title"));
+    assert!(report
+        .rows
+        .iter()
+        .any(|(k, v)| k == "Author" && v == "Test person"));
+    assert!(report
+        .rows
+        .iter()
+        .any(|(k, v)| k == "Title" && v == "A title"));
     tagged[42] ^= 4;
     assert!(filtered(&tagged).is_err());
     let mut unknown = original;
@@ -99,7 +133,9 @@ fn png_remove_ancillary_check_crc_and_reject_unknown_critical() {
 #[test]
 fn metadata_preview_and_untrusted_lengths_are_bounded() {
     let mut file = fixture!("image.png");
-    for _ in 0..60 { file.splice(33..33, png_chunk(b"tEXt", b"Title\0private")); }
+    for _ in 0..60 {
+        file.splice(33..33, png_chunk(b"tEXt", b"Title\0private"));
+    }
     let preview = verify(&file, &fixture!("image.png"));
     assert!(preview.truncated && preview.rows.len() <= 48);
     file[33..37].copy_from_slice(&u32::MAX.to_be_bytes());
@@ -111,9 +147,12 @@ fn metadata_preview_and_untrusted_lengths_are_bounded() {
 fn webp_updates_size_flags_and_padding() {
     let base = fixture!("still.webp");
     let mut tagged = base.clone();
-    tagged.splice(12..12, b"VP8X\x0a\0\0\0\x2c\0\0\0\x0f\0\0\x0d\0\0".iter().copied());
+    tagged.splice(
+        12..12,
+        b"VP8X\x0a\0\0\0\x2c\0\0\0\x0f\0\0\x0d\0\0".iter().copied(),
+    );
     let set_len = |bytes: &mut Vec<u8>| {
-        let n = (bytes.len()-8) as u32;
+        let n = (bytes.len() - 8) as u32;
         bytes[4..8].copy_from_slice(&n.to_le_bytes());
     };
     let mut expected = tagged.clone();
@@ -131,7 +170,12 @@ fn webp_updates_size_flags_and_padding() {
 fn gif_keeps_loop_timing_and_frames() {
     let original = fixture!("loop.gif");
     let mut tagged = original.clone();
-    tagged.splice(19..19, b"\x21\xfe\x04name\x03abc\0\x21\xff\x0bXMP DataXMP\x03abc\0".iter().copied());
+    tagged.splice(
+        19..19,
+        b"\x21\xfe\x04name\x03abc\0\x21\xff\x0bXMP DataXMP\x03abc\0"
+            .iter()
+            .copied(),
+    );
     assert_eq!(verify(&tagged, &original).blocks, 2);
 }
 
@@ -140,20 +184,28 @@ fn flac_keeps_streaminfo_and_audio_and_rejects_appended_tags() {
     let mut tagged = fixture!("track.flac");
     let mut expected = tagged[..42].to_vec();
     expected[4] = 0x80;
-    expected.extend_from_slice(&tagged[46+67..]);
+    expected.extend_from_slice(&tagged[46 + 67..]);
     let info = verify(&tagged, &expected);
-    assert!(info.rows.iter().any(|(_, v)| v=="PERSONAL_TAG"));
+    assert!(info.rows.iter().any(|(_, v)| v == "PERSONAL_TAG"));
     tagged.extend_from_slice(b"TAG");
-    tagged.extend_from_slice(&[0;125]);
+    tagged.extend_from_slice(&[0; 125]);
     assert!(filtered(&tagged).is_err());
 }
 
 #[test]
 fn all_incomplete_image_prefixes_fail_without_panic() {
-    for file in [tagged_png(), fixture!("photo.jpg"), fixture!("progressive.jpg"),
-        fixture!("loop.gif"), fixture!("still.webp")] {
+    for file in [
+        tagged_png(),
+        fixture!("photo.jpg"),
+        fixture!("progressive.jpg"),
+        fixture!("loop.gif"),
+        fixture!("still.webp"),
+    ] {
         for i in 0..file.len() {
-            assert!(filtered(&file[..i]).is_err(), "accepted prefix of {i} bytes");
+            assert!(
+                filtered(&file[..i]).is_err(),
+                "accepted prefix of {i} bytes"
+            );
         }
     }
 }
@@ -162,18 +214,30 @@ struct Temp(PathBuf);
 impl Temp {
     fn new() -> Self {
         static NEXT: AtomicUsize = AtomicUsize::new(0);
-        let dir = std::env::temp_dir().join(format!("cleartag-{}-{}", std::process::id(),
-            NEXT.fetch_add(1,Ordering::Relaxed)));
+        let dir = std::env::temp_dir().join(format!(
+            "cleartag-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
         fs::DirBuilder::new().mode(0o700).create(&dir).unwrap();
         Self(dir)
     }
 }
 impl Drop for Temp {
-    fn drop(&mut self) { fs::remove_dir_all(&self.0).unwrap(); }
+    fn drop(&mut self) {
+        fs::remove_dir_all(&self.0).unwrap();
+    }
 }
 fn pick(path: &Path) -> Item {
-    files::discover(vec![path.to_owned()], false, &AtomicBool::new(false), &AtomicUsize::new(0))
-        .unwrap().0.remove(0)
+    files::discover(
+        vec![path.to_owned()],
+        false,
+        &AtomicBool::new(false),
+        &AtomicUsize::new(0),
+    )
+    .unwrap()
+    .0
+    .remove(0)
 }
 
 #[test]
@@ -190,12 +254,22 @@ fn recursive_copy_skips_links_hidden_and_unsupported_and_never_clobbers() {
     symlink(&input, input.join("circular")).unwrap();
     symlink(input.join("sub/image.notpng"), input.join("linked.png")).unwrap();
     fs::write(output.join("sub/image-clean.notpng"), b"existing").unwrap();
-    let (items, skips) = files::discover(vec![input.clone()], true, &stop, &AtomicUsize::new(0)).unwrap();
-    assert_eq!((items.len(),skips),(1,4));
+    let (items, skips) =
+        files::discover(vec![input.clone()], true, &stop, &AtomicUsize::new(0)).unwrap();
+    assert_eq!((items.len(), skips), (1, 4));
     files::clean(&items[0], &Target::Folder(output.clone()), &stop).unwrap();
-    assert_eq!(fs::read(output.join("sub/image-clean.notpng")).unwrap(), b"existing");
-    assert_eq!(fs::read(output.join("sub/image-clean-1.notpng")).unwrap(), fixture!("image.png"));
-    assert_eq!(fs::read(input.join("sub/image.notpng")).unwrap(), tagged_png());
+    assert_eq!(
+        fs::read(output.join("sub/image-clean.notpng")).unwrap(),
+        b"existing"
+    );
+    assert_eq!(
+        fs::read(output.join("sub/image-clean-1.notpng")).unwrap(),
+        fixture!("image.png")
+    );
+    assert_eq!(
+        fs::read(input.join("sub/image.notpng")).unwrap(),
+        tagged_png()
+    );
 }
 
 #[test]
@@ -206,15 +280,21 @@ fn replace_refreshes_metadata_and_respects_cancellation_and_hard_links() {
     let item = pick(&path);
     let stop = AtomicBool::new(true);
     assert!(files::clean(&item, &Target::Replace, &stop).is_err());
-    stop.store(false,Ordering::Relaxed);
-    assert_eq!(files::preview(&item, &stop).unwrap().blocks,1);
-    let new = files::clean(&item, &Target::Replace, &stop).unwrap().updated.unwrap();
-    assert_eq!(files::preview(&new, &stop).unwrap().blocks,0);
+    stop.store(false, Ordering::Relaxed);
+    assert_eq!(files::preview(&item, &stop).unwrap().blocks, 1);
+    let new = files::clean(&item, &Target::Replace, &stop)
+        .unwrap()
+        .updated
+        .unwrap();
+    assert_eq!(files::preview(&new, &stop).unwrap().blocks, 0);
     assert_eq!(fs::read(&path).unwrap(), fixture!("image.png"));
-    assert_eq!(fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
-    fs::write(&path,tagged_png()).unwrap();
-    fs::hard_link(&path,temp.0.join("linked")).unwrap();
-    assert!(files::clean(&pick(&path),&Target::Replace,&stop).is_err());
+    assert_eq!(
+        fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
+    fs::write(&path, tagged_png()).unwrap();
+    fs::hard_link(&path, temp.0.join("linked")).unwrap();
+    assert!(files::clean(&pick(&path), &Target::Replace, &stop).is_err());
 }
 
 #[test]
@@ -231,7 +311,7 @@ fn failed_writes_and_changed_sources_are_safe() {
     let item = pick(&path);
     assert!(files::clean(&item, &Target::Replace, &stop).is_err());
     assert!(files::clean(&item, &Target::File(temp.0.join("copy.png")), &stop).is_err());
-    assert_eq!(fs::read_dir(&temp.0).unwrap().count(),1);
+    assert_eq!(fs::read_dir(&temp.0).unwrap().count(), 1);
     assert_eq!(fs::read(path).unwrap(), broken);
 }
 
@@ -240,11 +320,11 @@ fn swapped_parent_symlink_is_refused() {
     let temp = Temp::new();
     let dir = temp.0.join("before");
     fs::create_dir(&dir).unwrap();
-    fs::write(dir.join("a"),tagged_png()).unwrap();
+    fs::write(dir.join("a"), tagged_png()).unwrap();
     let item = pick(&dir.join("a"));
     let after = temp.0.join("after");
-    fs::rename(&dir,&after).unwrap();
-    symlink(&after,&dir).unwrap();
+    fs::rename(&dir, &after).unwrap();
+    symlink(&after, &dir).unwrap();
     assert!(files::clean(&item, &Target::Replace, &AtomicBool::new(false)).is_err());
-    assert_eq!(fs::read(after.join("a")).unwrap(),tagged_png());
+    assert_eq!(fs::read(after.join("a")).unwrap(), tagged_png());
 }

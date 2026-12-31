@@ -1,0 +1,32 @@
+{
+    "app-id": "io.github.secure_code_jpg.ClearTag",
+    "runtime": "org.freedesktop.Platform",
+    "runtime-version": "25.08",
+    "sdk": "org.freedesktop.Sdk",
+    "sdk-extensions": ["org.freedesktop.Sdk.Extension.rust-stable"],
+    "command": "cleartag",
+    "finish-args": ["--socket=wayland"],
+    "build-options": {
+        "append-path": "/usr/lib/sdk/rust-stable/bin",
+        "env": {
+            "CARGO_HOME": "/run/build/cleartag/cargo-home",
+            "CARGO_NET_OFFLINE": "true"
+        }
+    },
+    "modules": [
+        {
+            "name": "cleartag",
+            "buildsystem": "simple",
+            "build-commands": [
+                "cargo build --frozen --release --bin cleartag",
+                "install -Dm755 target/release/cleartag /app/libexec/cleartag",
+                "install -Dm755 data/launch /app/bin/cleartag",
+                "install -Dm644 data/io.github.secure_code_jpg.ClearTag.desktop /app/share/applications/io.github.secure_code_jpg.ClearTag.desktop",
+                "install -Dm644 data/io.github.secure_code_jpg.ClearTag.metainfo.xml /app/share/metainfo/io.github.secure_code_jpg.ClearTag.metainfo.xml",
+                "install -Dm644 data/io.github.secure_code_jpg.ClearTag.svg /app/share/icons/hicolor/scalable/apps/io.github.secure_code_jpg.ClearTag.svg",
+                "install -Dm644 LICENSE /app/share/licenses/io.github.secure_code_jpg.ClearTag/LICENSE"
+            ],
+            "sources": [{"type": "dir", "path": "target/flatpak-source"}]
+        }
+    ]
+}

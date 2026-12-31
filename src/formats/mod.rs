@@ -191,11 +191,17 @@ pub fn process<R: BufRead + Seek, W: Write + Seek>(
 pub fn inspect(r: &mut (impl BufRead + Seek)) -> io::Result<Report> {
     struct Discard;
     impl Write for Discard {
-        fn write(&mut self, bytes: &[u8]) -> io::Result<usize> { Ok(bytes.len()) }
-        fn flush(&mut self) -> io::Result<()> { Ok(()) }
+        fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+            Ok(bytes.len())
+        }
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
     }
     impl Seek for Discard {
-        fn seek(&mut self, _: SeekFrom) -> io::Result<u64> { Ok(0) }
+        fn seek(&mut self, _: SeekFrom) -> io::Result<u64> {
+            Ok(0)
+        }
     }
     process(r, &mut Discard, true)
 }
