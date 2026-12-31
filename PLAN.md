@@ -17,6 +17,8 @@
 | [rustix 1.1.4](https://docs.rs/rustix/1.1.4/rustix/fs/) | Directory-relative Linux file operations | Use no-follow opens, exclusive creation, rename and cleanup. |
 | [kamadak-exif 0.6.1](https://docs.rs/kamadak-exif/0.6.1/exif/) | Decode common camera, location and time fields for the sidebar | Preview only. Limit input to the first sampled EXIF block. |
 | [crc32fast 1.5.0](https://docs.rs/crc32fast/1.5.0/crc32fast/) | Verify PNG checksums while streaming each chunk | Check dropped chunks too. |
+| [zip 8.6.0](https://docs.rs/zip/8.6.0/) | Read and rewrite Office packages | Stored and Deflate entries only, without extraction to disk. |
+| [quick-xml 0.41.0](https://docs.rs/quick-xml/0.41.0/) | Read property fields and identify OpenDocument encryption markers | Bound XML size and depth, reject DTDs and reuse the existing dependency version. |
 
 [Cargo.lock](Cargo.lock) pins transitive dependencies. Rust's standard library supplies the worker thread, atomics, bounded buffering and path handling. The project forbids unsafe code in its own crates. The runtime supplies Wayland and Mesa. No external tag-removal executables are invoked.
 
@@ -24,14 +26,22 @@
 
 [img-parts](https://docs.rs/img-parts/) and [metastrip](https://docs.rs/metastrip/) offer convenient whole-buffer APIs. Our filters operate directly on segments and chunks, without loading large media into RAM. Inspecting and cleaning use the same parsers. The preview discards output, decodes a bounded sample and reports the number of matching blocks. A cleaner drops entire selected blocks even if the preview cannot decode their tags.
 
+## Additional formats in increasing order of complexity
+
+1. PBM, PGM, PPM and PAM use a comment scanner that stops at binary raster boundaries.
+2. AU uses the declared audio offset to skip the annotation.
+3. WAV, AIFF and AIFC share a chunk filter with explicit byte order, alignment and length checks.
+4. MP3 checks frame boundaries after removing supported leading and trailing tags.
+5. Ogg Opus and Ogg Vorbis use a page checksum and packet parser to replace comments without shifting audio or setup data.
+6. DOCX, XLSX, PPTX, ODT, ODS and ODP use bounded ZIP and XML parsing. Clean only standard property files and preserve other member contents.
+
 ## Candidates for later formats
 
 These libraries are research candidates. They are not included in the build.
 
 | Priority | Candidate | Before enabling writes |
 | --- | --- | --- |
-| MP3, WAV and Ogg | [Lofty](https://docs.rs/lofty/) | Account for multiple tag families, album art, prefixes and trailers. Compare decoded sound and seek behavior. |
-| Office and OpenDocument | [zip](https://docs.rs/zip/) and [quick-xml](https://docs.rs/quick-xml/) | Bound expansion and nesting. Handle relationships, author fields, revisions, signatures and embedded objects. |
+| More audio variants | [Lofty](https://docs.rs/lofty/) | Account for multiple tag families, album art, prefixes and trailers. Compare decoded sound and seek behavior. |
 | PDF | [lopdf](https://docs.rs/lopdf/) | Remove document and XMP metadata, rewrite revisions and verify render equivalence. Reject encrypted or signed documents until safe. |
 | MP4 and M4A | [mp4ameta](https://docs.rs/mp4ameta/) | Map location, timed tracks, artwork and private atoms. Verify track offsets and playback. |
 

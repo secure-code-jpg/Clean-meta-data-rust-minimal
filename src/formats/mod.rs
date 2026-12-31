@@ -1,8 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Streaming container filters. Preview and cleaning share the same rules.
+mod audio;
 mod flac;
 mod gif;
 mod jpeg;
+mod mp3;
+mod netpbm;
+mod office;
+mod ogg;
 mod png;
 mod webp;
 
@@ -138,17 +143,54 @@ fn sample(r: &mut impl BufRead, len: usize, capture: bool) -> io::Result<Vec<u8>
     Ok(buf)
 }
 
-pub fn detect(bytes: &[u8; 12]) -> Option<&'static str> {
+pub fn sniff(r: &mut impl Read) -> io::Result<Option<&'static str>> {
+    let mut bytes = [0; 12];
+    let mut n = 0;
+    while n < bytes.len() {
+        let len = r.read(&mut bytes[n..])?;
+        if len == 0 {
+            break;
+        }
+        n += len;
+    }
+    Ok(detect(&bytes[..n]))
+}
+
+pub fn detect(bytes: &[u8]) -> Option<&'static str> {
     if bytes.starts_with(b"\xff\xd8\xff") {
         Some("JPEG")
     } else if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
         Some("PNG")
-    } else if bytes.starts_with(b"RIFF") && &bytes[8..] == b"WEBP" {
+    } else if bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP") {
         Some("WebP")
     } else if bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a") {
         Some("GIF")
     } else if bytes.starts_with(b"fLaC") {
         Some("FLAC")
+    } else if bytes.starts_with(b".snd") {
+        Some("AU")
+    } else if bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WAVE") {
+        Some("WAV")
+    } else if bytes.starts_with(b"FORM") && bytes.get(8..12) == Some(b"AIFF") {
+        Some("AIFF")
+    } else if bytes.starts_with(b"FORM") && bytes.get(8..12) == Some(b"AIFC") {
+        Some("AIFC")
+    } else if bytes.starts_with(b"ID3")
+        || bytes.first() == Some(&0xff) && bytes.get(1).is_some_and(|b| b & 0xe6 == 0xe2)
+    {
+        Some("MP3")
+    } else if bytes.starts_with(b"OggS") {
+        Some("Ogg")
+    } else if bytes.starts_with(b"PK\x03\x04") {
+        Some("Office")
+    } else if bytes.len() >= 3 && bytes[0] == b'P' && bytes[2].is_ascii_whitespace() {
+        match bytes[1] {
+            b'1' | b'4' => Some("PBM"),
+            b'2' | b'5' => Some("PGM"),
+            b'3' | b'6' => Some("PPM"),
+            b'7' => Some("PAM"),
+            _ => None,
+        }
     } else {
         None
     }
@@ -161,7 +203,7 @@ pub fn process<R: BufRead + Seek, W: Write + Seek>(
     w: &mut W,
     preview: bool,
 ) -> io::Result<Report> {
-    let format = detect(&take::<12>(r)?).ok_or_else(|| invalid("Unsupported format."))?;
+    let format = sniff(r)?.ok_or_else(|| invalid("Unsupported format."))?;
     r.rewind()?;
     let mut info = Report {
         format,
@@ -177,6 +219,12 @@ pub fn process<R: BufRead + Seek, W: Write + Seek>(
         "WebP" => webp::filter(r, w, &mut info)?,
         "GIF" => gif::filter(r, w, &mut info)?,
         "FLAC" => flac::filter(r, w, &mut info)?,
+        "PBM" | "PGM" | "PPM" | "PAM" => netpbm::filter(r, w, &mut info)?,
+        "AU" => audio::au(r, w, &mut info)?,
+        "WAV" | "AIFF" | "AIFC" => audio::chunks(r, w, &mut info)?,
+        "MP3" => mp3::filter(r, w, &mut info)?,
+        "Ogg" => ogg::filter(r, w, &mut info)?,
+        "Office" => office::filter(r, w, &mut info)?,
         _ => unreachable!(),
     }
     require(

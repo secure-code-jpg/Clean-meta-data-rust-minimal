@@ -266,7 +266,10 @@ impl App {
                     ui.add_space(4.0);
                     ui.label(RichText::new("Remove embedded metadata").size(21.0).strong());
                     ui.label("Open files or scan a folder and its subfolders.");
-                    ui.label(RichText::new("JPEG    PNG    WebP    GIF    FLAC").color(ui.visuals().hyperlink_color).strong());
+                    ui.label(RichText::new("Images    ·    Audio    ·    Office documents").color(ui.visuals().hyperlink_color).strong());
+                    ui.small("JPEG, PNG, WebP, GIF, Netpbm");
+                    ui.small("FLAC, MP3, WAV, AIFF, AIFC, AU, Opus, Vorbis");
+                    ui.small("DOCX, XLSX, PPTX, ODT, ODS, ODP");
                 });
                 return;
             }
@@ -282,7 +285,7 @@ impl App {
                     self.inspect();
                 }
             });
-            ui.small("Actions apply to all listed files. Removing tags can change rotation or color.");
+            ui.small("Actions apply to all listed files. Tags can affect rotation or color. Document comments and revisions remain.");
             ui.separator();
             ui.add_enabled_ui(self.job.is_none(), |ui| {
                 egui::ScrollArea::vertical().id_salt("files").auto_shrink([false, false])

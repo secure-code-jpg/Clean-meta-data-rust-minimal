@@ -19,7 +19,7 @@ This assumes you have Flatpak, a configured Flathub remote, a Wayland session an
 
 ## Clean a file or folder
 
-1. Select **Open files** for one or more files, or **Open folder** to scan visible files recursively. Each new selection replaces the list. The scan checks file signatures and skips unsupported entries, hidden descendants and symlinks.
+1. Select **Open files** for one or more files, or **Open folder** to scan visible files recursively. Each new selection replaces the list. The scan checks signatures and, for Office packages, the filename extension and skips unsupported entries, hidden descendants and symlinks.
 2. Select a row. **Current metadata** shows the source size, removable blocks and readable fields. Binary or compressed fields may show only their type and size. **Remove selected** drops a row from the list without deleting the file.
 3. **Save clean copies** opens another portal. Pick a fresh filename for one file or an output folder for a batch. Batch copies preserve relative subfolders and add `-clean`, then a number if needed. Existing files are never overwritten in this mode.
 4. Alternatively, **Replace originals** asks for confirmation and affects every listed file. Keep backups. A read-only grant, a hard link or a portal that cannot rename a temporary sibling can prevent replacement. Use copies in that case.
@@ -28,6 +28,8 @@ Cancel stops pending work. Completed files stay saved. Select a failed row for d
 
 ## Coverage
 
+The app recognizes these 22 formats. Unsupported variants can appear in the list and will return an error when inspected or cleaned.
+
 | Input | Removed | Preserved or declined |
 | --- | --- | --- |
 | JPEG, including progressive | EXIF and GPS, XMP, IPTC, ICC, comments, embedded thumbnails and other application data | Preserves coded scans and color transform. Rejects MPF and trailing data. |
@@ -35,6 +37,16 @@ Cancel stops pending work. Completed files stay saved. Select a failed row for d
 | Still WebP | EXIF, XMP, ICC and private chunks | Rewrites RIFF length and feature flags. Rejects animation. |
 | GIF | Comments and application extensions other than recognized loop controls | Keeps frames, delays, looping and rendered text. |
 | Native FLAC | Vorbis comments, pictures, application blocks, padding and seek tables | Keeps STREAMINFO and coded audio. Declines cue sheets and common appended tags. Removing seek tables may slow seeking. |
+| PBM, PGM, PPM, PAM | Netpbm comments | Keeps raster bytes and rendering fields. Accepts a single image. |
+| AU | Header annotation | Keeps the encoded audio. |
+| WAV | INFO and associated-data lists, Broadcast Wave metadata, XML, ID3 and known ancillary chunks | Keeps format, samples and unrecognized chunks. Rejects unsupported list types. |
+| AIFF, AIFC | Name, author, copyright, comments, annotations, application and ID3 chunks | Keeps the sound data, format, markers and loop information. |
+| MP3 | Leading ID3v2 tags, trailing ID3v1 and APE tags | Checks each MPEG Layer III frame. Rejects unrecognized trailers and free-format streams. |
+| Ogg Opus, Ogg Vorbis | Vendor, comments and pictures in the comment packet | Uses empty fields and zero padding to preserve page offsets. Checks page CRCs. Rejects chained and multiplexed streams. |
+| DOCX, XLSX, PPTX | Standard core, app and custom properties in `docProps/` | Preserves other package contents. Resets ZIP entry timestamps when repacking. |
+| ODT, ODS, ODP | Properties in `meta.xml` | Preserves the document content, styles and embedded objects. |
+
+**Office cleaning is limited to document properties.** Comments, tracked changes, author names in revisions, previews, hidden cells, macros outside recognized locations and embedded media can still expose information. Use copies and open the results before sharing. Signed, encrypted and macro-enabled documents are outside the supported subset.
 
 No image or audio re-encoding. Stripping EXIF orientation and ICC profiles can change display rotation or color. **This tool targets embedded tags.** Filenames, visible content, audio, filesystem history, backups and hidden data in the media itself may still identify someone. Other formats are skipped. See [security and limits](SECURITY.md).
 

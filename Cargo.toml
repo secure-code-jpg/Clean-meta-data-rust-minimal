@@ -14,6 +14,8 @@ eframe = { version = "=0.33.3", default-features = false, features = ["default_f
 futures-lite = "=2.6.1"
 kamadak-exif = "=0.6.1"
 rustix = { version = "=1.1.4", features = ["fs"] }
+quick-xml = { version = "=0.41.0", default-features = false }
+zip = { version = "=8.6.0", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
 [profile.release]
 lto = "thin"

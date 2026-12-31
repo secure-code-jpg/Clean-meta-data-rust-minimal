@@ -18,8 +18,10 @@ No command-line path import, drag-and-drop import, recent-file database, telemet
 
 A scan accepts at most 10,000 files and 4 MiB of stored path bytes. It counts up to 50,000 visited entries and descends at most 32 levels. Too many accepted files or path bytes aborts the new selection. Hidden descendants and deeper folders are skipped. A large collection can be split by subfolder.
 
-Each filter processes one file at a time with 64 KiB read and write buffers and a 250,000-block ceiling. Metadata samples are at most 64 KiB per sampled block. The preview displays at most 48 rows and 240 characters per field. Compressed text is identified without inflating it. Preview limits do not limit the length of a targeted block removed from the file.
+The app processes one file at a time with 64 KiB read and write buffers. Container filters cap segment or page counts where applicable. Metadata samples are at most 64 KiB per sampled block. The preview displays at most 48 rows and 240 characters per field. Compressed text is identified without inflating it. Preview limits do not limit the length of a targeted block removed from the file.
 
 ## Reporting
 
 Use GitHub private vulnerability reporting if available. Reproduce with a synthetic sample. Never attach a personal original or real location data to an issue.
+
+Office support is limited to ordinary unsigned packages. Reject ZIPs over 256 MiB, more than 4,096 entries, directories over 4 MiB, members over 128 MiB, more than 512 MiB total expanded data, and property XML over 1 MiB or 64 levels. The app never extracts archive paths. It checks common signature, macro and encryption markers. It does not scan for malware or remove personal information from document content.
