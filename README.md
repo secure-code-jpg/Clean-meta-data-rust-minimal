@@ -1,6 +1,6 @@
 # plain-clean
 
-A small offline metadata cleaner for **Linux, Wayland and Flatpak**. Written in Rust with egui. Licensed under [GPL-3.0-only](LICENSE).
+A small offline metadata cleaner for **Linux, Wayland and Flatpak**. Written in Rust with egui’s dark theme, independent of the desktop theme. Licensed under [GPL-3.0-only](LICENSE).
 
 The only additional Flatpak permission is `--socket=wayland`. The desktop file portal handles both input and output. The app has no network, home, host filesystem, device, X11 or shared IPC permission.
 

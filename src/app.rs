@@ -5,44 +5,29 @@ use plain_clean::{files::Item, formats::Report};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-const PAPER: Color32 = Color32::from_rgb(247, 249, 248);
-const INK: Color32 = Color32::from_rgb(24, 44, 45);
-const MUTED: Color32 = Color32::from_rgb(78, 99, 101);
-const TEAL: Color32 = Color32::from_rgb(0, 102, 91);
-const MINT: Color32 = Color32::from_rgb(218, 242, 234);
-const LINE: Color32 = Color32::from_rgb(218, 228, 225);
-const RED: Color32 = Color32::from_rgb(160, 44, 40);
+const MUTED: Color32 = Color32::from_gray(168);
+const SUCCESS: Color32 = Color32::from_rgb(128, 222, 182);
+const ERROR: Color32 = Color32::from_rgb(255, 147, 147);
 const INTERVAL: Duration = Duration::from_secs(1);
 
 fn caption(text: &str) -> RichText {
     RichText::new(text).size(12.0).strong().color(MUTED)
 }
 
-fn button(text: &str, fill: Color32) -> egui::Button<'_> {
-    let foreground = if fill == TEAL || fill == RED {
-        Color32::WHITE
-    } else {
-        INK
-    };
-    egui::Button::new(RichText::new(text).color(foreground).strong())
-        .min_size(egui::vec2(80.0, 34.0))
-        .corner_radius(7)
-        .stroke(Stroke::new(
-            1.0_f32,
-            if fill == Color32::WHITE { LINE } else { fill },
-        ))
-        .fill(fill)
+fn button(text: &str) -> egui::Button<'_> {
+    egui::Button::new(text).min_size(egui::vec2(80.0, 34.0))
 }
 
-fn panel(fill: Color32) -> Frame {
+fn panel(ctx: &egui::Context) -> Frame {
     Frame::new()
-        .fill(fill)
+        .fill(ctx.style().visuals.panel_fill)
         .inner_margin(18)
-        .stroke(Stroke::new(1.0_f32, LINE))
 }
 
 // A label with a cut corner and a punched hole. No font or texture asset needed.
 fn logo(ui: &mut Ui, size: f32) {
+    const TEAL: Color32 = Color32::from_rgb(0, 102, 91);
+    const MINT: Color32 = Color32::from_rgb(218, 242, 234);
     let (r, _) = ui.allocate_exact_size(egui::vec2(size, size), egui::Sense::hover());
     let p = |x, y| r.min + egui::vec2(x, y) * size;
     ui.painter().rect_filled(r, size * 0.25, TEAL);
@@ -76,11 +61,8 @@ pub struct App {
 
 impl App {
     pub fn new(ctx: &egui::Context) -> Self {
-        ctx.set_visuals(egui::Visuals::light());
+        ctx.set_theme(egui::Theme::Dark);
         ctx.style_mut(|style| {
-            style.visuals.override_text_color = Some(INK);
-            style.visuals.selection.bg_fill = MINT;
-            style.visuals.selection.stroke.color = TEAL;
             style.animation_time = 0.0;
             style.spacing.item_spacing = egui::vec2(9.0, 9.0);
             style.spacing.button_padding = egui::vec2(13.0, 6.0);
@@ -156,17 +138,17 @@ impl App {
 
     fn header(&mut self, ctx: &egui::Context) {
         egui::TopBottomPanel::top("header")
-            .frame(panel(Color32::WHITE))
+            .frame(panel(ctx))
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
                     logo(ui, 36.0);
                     ui.label(RichText::new("plain-clean").strong().size(23.0));
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         ui.add_enabled_ui(self.job.is_none(), |ui| {
-                            if ui.add(button("Open folder", Color32::WHITE)).clicked() {
+                            if ui.add(button("Open folder")).clicked() {
                                 self.start(Command::Open { folder: true });
                             }
-                            if ui.add(button("Open files", MINT)).clicked() {
+                            if ui.add(button("Open files")).clicked() {
                                 self.start(Command::Open { folder: false });
                             }
                             if !self.files.is_empty() && ui.button("Clear").clicked() {
@@ -181,29 +163,28 @@ impl App {
 
     fn footer(&mut self, ctx: &egui::Context) {
         egui::TopBottomPanel::bottom("actions")
-            .frame(panel(Color32::WHITE))
+            .frame(panel(ctx))
             .show(ctx, |ui| {
                 if let Some(job) = &self.job {
                     ui.horizontal(|ui| {
-                        if job.cancellable() && ui.add(button("Cancel", Color32::WHITE)).clicked() {
+                        if job.cancellable() && ui.add(button("Cancel")).clicked() {
                             job.cancel();
                         }
                         ui.label(job.status(self.progress, self.files.len()));
                     });
                     if job.writing() {
                         let fraction = self.progress as f32 / self.files.len().max(1) as f32;
-                        ui.add(egui::ProgressBar::new(fraction).fill(TEAL).animate(false));
+                        ui.add(egui::ProgressBar::new(fraction).animate(false));
                     }
                 } else {
                     ui.horizontal(|ui| {
                         ui.add_enabled_ui(!self.files.is_empty(), |ui| {
-                            if ui.add(button("Save clean copies", TEAL)).clicked() {
+                            let save =
+                                button("Save clean copies").fill(ui.visuals().selection.bg_fill);
+                            if ui.add(save).clicked() {
                                 self.start(Command::Save(self.files.clone()));
                             }
-                            if ui
-                                .add(button("Replace originals…", Color32::WHITE))
-                                .clicked()
-                            {
+                            if ui.add(button("Replace originals…")).clicked() {
                                 self.confirm = true;
                             }
                         });
@@ -218,7 +199,7 @@ impl App {
             .resizable(true)
             .default_width(330.0)
             .width_range(270.0..=430.0)
-            .frame(panel(Color32::WHITE))
+            .frame(panel(ctx))
             .show(ctx, |ui| {
                 ui.heading("Current metadata");
                 ui.add_space(6.0);
@@ -237,10 +218,10 @@ impl App {
                         if let Some(result) = self.results.get(self.selected) {
                             match result {
                                 Ok(note) => {
-                                    ui.colored_label(TEAL, note);
+                                    ui.colored_label(SUCCESS, note);
                                 }
                                 Err(note) => {
-                                    ui.colored_label(RED, note);
+                                    ui.colored_label(ERROR, note);
                                 }
                             }
                         }
@@ -250,7 +231,7 @@ impl App {
                                 ui.label("Reading tags…");
                             }
                             Some(Err(e)) => {
-                                ui.colored_label(RED, e);
+                                ui.colored_label(ERROR, e);
                             }
                             Some(Ok(report)) => {
                                 ui.label(caption(&format!(
@@ -258,7 +239,7 @@ impl App {
                                     report.format, report.blocks
                                 )));
                                 if report.blocks == 0 {
-                                    ui.colored_label(TEAL, "No targeted metadata found.");
+                                    ui.colored_label(SUCCESS, "No targeted metadata found.");
                                 }
                                 for (field, value) in &report.rows {
                                     ui.add_space(3.0);
@@ -277,7 +258,7 @@ impl App {
     }
 
     fn queue(&mut self, ctx: &egui::Context) {
-        egui::CentralPanel::default().frame(panel(PAPER)).show(ctx, |ui| {
+        egui::CentralPanel::default().frame(panel(ctx)).show(ctx, |ui| {
             if self.files.is_empty() {
                 ui.add_space((ui.available_height() * 0.31).max(12.0));
                 ui.vertical_centered(|ui| {
@@ -285,7 +266,7 @@ impl App {
                     ui.add_space(4.0);
                     ui.label(RichText::new("Remove embedded metadata").size(21.0).strong());
                     ui.label("Open files or scan a folder and its subfolders.");
-                    ui.label(RichText::new("JPEG    PNG    WebP    GIF    FLAC").color(TEAL).strong());
+                    ui.label(RichText::new("JPEG    PNG    WebP    GIF    FLAC").color(ui.visuals().hyperlink_color).strong());
                 });
                 return;
             }
@@ -309,20 +290,12 @@ impl App {
                     for index in range {
                         let current = index == self.selected;
                         let name = self.files[index].label();
-                        let color = match self.results.get(index) {
-                            Some(Ok(_)) => TEAL,
-                            Some(Err(_)) => RED,
-                            None => INK,
+                        let text = match self.results.get(index) {
+                            Some(Ok(_)) => RichText::new(format!("Done   /   {name}")).color(SUCCESS),
+                            Some(Err(_)) => RichText::new(format!("Failed   /   {name}")).color(ERROR),
+                            None => RichText::new(&name),
                         };
-                        let prefix = match self.results.get(index) {
-                            Some(Ok(_)) => "Done   /   ",
-                            Some(Err(_)) => "Failed   /   ",
-                            None => "",
-                        };
-                        let row = egui::Button::new(RichText::new(format!("{prefix}{name}")).color(color))
-                            .fill(if current { MINT } else { Color32::WHITE })
-                            .stroke(Stroke::new(1.0_f32, if current { TEAL } else { LINE }))
-                            .truncate();
+                        let row = egui::Button::new(text).selected(current).truncate();
                         if ui.add_sized([ui.available_width(), 31.0], row).on_hover_text(&name).clicked() {
                             self.selected = index;
                             self.inspect();
@@ -339,8 +312,9 @@ impl App {
             ui.heading(format!("Replace {} original files?", self.files.len()));
             ui.label("This cannot be undone. Tags, color profiles and rotation information may be lost. Replacements use private file permissions. Keep a backup.");
             ui.horizontal(|ui| {
-                if ui.add(button("Cancel", Color32::WHITE)).clicked() { self.confirm = false; }
-                if ui.add(button("Replace originals", RED)).clicked() {
+                if ui.add(button("Cancel")).clicked() { self.confirm = false; }
+                let replace = egui::Button::new(RichText::new("Replace originals").color(ERROR));
+                if ui.add(replace).clicked() {
                     self.confirm = false;
                     self.start(Command::Replace(self.files.clone()));
                 }
@@ -378,5 +352,19 @@ impl eframe::App for App {
         if self.job.is_some() {
             ctx.request_repaint_after(INTERVAL.saturating_sub(self.checked.elapsed()));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn startup_overrides_a_light_theme() {
+        let ctx = egui::Context::default();
+        ctx.set_theme(egui::Theme::Light);
+        let _app = App::new(&ctx);
+        assert_eq!(ctx.theme(), egui::Theme::Dark);
+        assert!(ctx.style().visuals.dark_mode);
     }
 }
