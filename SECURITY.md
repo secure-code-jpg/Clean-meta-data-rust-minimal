@@ -14,7 +14,7 @@ No drag-and-drop import, recent-file database, telemetry, shell-based cleaner, f
 - When the runtime document directory resolves to Flatpak’s fixed `/run/flatpak/doc` mount, open that mount directly. Open every user-selected directory component and file without following symlinks. Skip special files and symlinks. Check file identity, size, modification time and change time before writing and before accepting a result.
 - For in-place work, refuse read-only modes and hard links. Write a random sibling, flush and sync, recheck both objects, then rename. There is no fallback to truncating the original. Ownership, access controls, extended attributes and times may change. There is no undo.
 - Batch operations commit one file at a time. Cancelling stops future work. A crash, power loss or denied cleanup can leave an incomplete copy or temporary file. Never use in-place mode in a directory being modified by another program or an untrusted writer. A final identity check cannot eliminate every race with another writer.
-- Keep originals until you verify saved media. The parser checks container structure, not every bit of the compressed stream. This is not secure deletion, redaction or a guarantee of anonymity.
+- Keep originals until you verify saved media. The parser checks container structure, not every bit of the compressed stream. This is not secure deletion, redaction or a guarantee of anonymity. Rewriting a file that has no known metadata stays off unless you turn that option on. It can be dangerous: permissions, times and bytes the cleaner does not treat as metadata may still change.
 
 ## Resource limits
 

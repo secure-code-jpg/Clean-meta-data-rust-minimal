@@ -431,7 +431,7 @@ fn destination(item: &Item, dest: &Target, parent: &File) -> io::Result<Pending>
     }
 }
 
-pub fn clean(item: &Item, target: &Target, stop: &AtomicBool) -> io::Result<Saved> {
+pub fn clean(item: &Item, target: &Target, stop: &AtomicBool, force: bool) -> io::Result<Saved> {
     check(stop)?;
     let (parent, name) = parts(&item.path)?;
     let dir = directory(parent)?;
@@ -457,13 +457,13 @@ pub fn clean(item: &Item, target: &Target, stop: &AtomicBool) -> io::Result<Save
     }
     unchanged(item, &source.metadata()?)?;
     unchanged(item, &details(&dir, name)?)?;
+    if report.blocks == 0 && !force {
+        return Ok(Saved {
+            updated: None,
+            note: "No known metadata. File left unchanged.".into(),
+        });
+    }
     if replacing {
-        if report.blocks == 0 {
-            return Ok(Saved {
-                updated: None,
-                note: "Already clean. Original unchanged.".into(),
-            });
-        }
         // Never truncate the source. A denied rename leaves the original in place.
         fs::renameat(&output.dir, output.name.as_os_str(), &dir, name)?;
         output.committed = true;
@@ -471,18 +471,26 @@ pub fn clean(item: &Item, target: &Target, stop: &AtomicBool) -> io::Result<Save
             stamp: Stamp::from(&details(&dir, name)?),
             ..item.clone()
         };
+        let note = if report.blocks == 0 {
+            "Replaced. No known metadata. This can be dangerous.".into()
+        } else {
+            format!("Replaced. Removed {} blocks.", report.blocks)
+        };
         Ok(Saved {
             updated: Some(updated),
-            note: format!("Replaced. Removed {} blocks.", report.blocks),
+            note,
         })
     } else {
         output.committed = true;
+        let saved = plain(&output.name.to_string_lossy());
+        let note = if report.blocks == 0 {
+            format!("Saved {saved}. No known metadata. This can be dangerous.")
+        } else {
+            format!("Saved {saved}. Showing the original.")
+        };
         Ok(Saved {
             updated: None,
-            note: format!(
-                "Saved {}. Showing the original.",
-                plain(&output.name.to_string_lossy())
-            ),
+            note,
         })
     }
 }

@@ -27,6 +27,7 @@ Select one or more supported files, right-click and choose **Open With → plain
 2. Select a row. **Current metadata** shows the source size, removable blocks and readable fields. Binary or compressed fields may show only their type and size. **Remove selected** drops a row from the list without deleting the file.
 3. **Save clean copies** opens another portal. Pick a fresh filename for one file or an output folder for a batch. Batch copies preserve relative subfolders and add `-clean`, then a number if needed. Existing files are never overwritten in this mode.
 4. Alternatively, **Replace originals** asks for confirmation and affects every listed file. Keep backups. A read-only grant, a hard link or a portal that cannot rename a temporary sibling can prevent replacement. Use copies in that case.
+5. **Clean even if no known metadata is found** is off by default. Turn it on only if you still want a copy or a replacement when the cleaner finds nothing to remove. This can be dangerous. The file is rewritten anyway, so times, permissions or bytes that are not known metadata may change.
 
 Cancel stops pending work. Completed files stay saved. Select a failed row for details. The sidebar keeps showing the source after saving a copy. An in-place edit reloads the selected original.
 

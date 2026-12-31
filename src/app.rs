@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 const MUTED: Color32 = Color32::from_gray(168);
 const SUCCESS: Color32 = Color32::from_rgb(128, 222, 182);
 const ERROR: Color32 = Color32::from_rgb(255, 147, 147);
+const WARN: Color32 = Color32::from_rgb(255, 196, 120);
 const INTERVAL: Duration = Duration::from_secs(1);
 
 fn caption(text: &str) -> RichText {
@@ -57,6 +58,7 @@ pub struct App {
     checked: Instant,
     progress: usize,
     confirm: bool,
+    force_clean: bool,
     closing: bool,
 }
 
@@ -78,6 +80,7 @@ impl App {
             checked: Instant::now(),
             progress: 0,
             confirm: false,
+            force_clean: false,
             closing: false,
         };
         if !paths.is_empty() {
@@ -187,7 +190,7 @@ impl App {
                             let save =
                                 button("Save clean copies").fill(ui.visuals().selection.bg_fill);
                             if ui.add(save).clicked() {
-                                self.start(Command::Save(self.files.clone()));
+                                self.start(Command::Save(self.files.clone(), self.force_clean));
                             }
                             if ui.add(button("Replace originals…")).clicked() {
                                 self.confirm = true;
@@ -250,6 +253,7 @@ impl App {
                                 )));
                                 if report.blocks == 0 {
                                     ui.colored_label(SUCCESS, "No targeted metadata found.");
+                                    ui.colored_label(WARN, "Cleaning it anyway can be dangerous.");
                                 }
                                 for (field, value) in &report.rows {
                                     ui.add_space(3.0);
@@ -300,6 +304,13 @@ impl App {
                 }
             });
             ui.small("Actions apply to all listed files. Tags can affect rotation or color. Document comments and revisions remain.");
+            ui.add_enabled_ui(self.job.is_none(), |ui| {
+                ui.checkbox(
+                    &mut self.force_clean,
+                    "Clean even if no known metadata is found",
+                );
+            });
+            ui.colored_label(WARN, "This can be dangerous.");
             ui.separator();
             ui.add_enabled_ui(self.job.is_none(), |ui| {
                 egui::ScrollArea::vertical().id_salt("files").auto_shrink([false, false])
@@ -328,12 +339,18 @@ impl App {
             ui.set_max_width(385.0);
             ui.heading(format!("Replace {} original files?", self.files.len()));
             ui.label("This cannot be undone. Tags, color profiles and rotation information may be lost. Replacements use private file permissions. Keep a backup.");
+            if self.force_clean {
+                ui.colored_label(
+                    WARN,
+                    "Cleaning files with no known metadata is on. This can be dangerous.",
+                );
+            }
             ui.horizontal(|ui| {
                 if ui.add(button("Cancel")).clicked() { self.confirm = false; }
                 let replace = egui::Button::new(RichText::new("Replace originals").color(ERROR));
                 if ui.add(replace).clicked() {
                     self.confirm = false;
-                    self.start(Command::Replace(self.files.clone()));
+                    self.start(Command::Replace(self.files.clone(), self.force_clean));
                 }
             });
         });

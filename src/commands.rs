@@ -15,8 +15,8 @@ pub enum Command {
     Open { folder: bool },
     Forwarded(Vec<PathBuf>),
     Inspect(Item),
-    Save(Arc<Vec<Item>>),
-    Replace(Arc<Vec<Item>>),
+    Save(Arc<Vec<Item>>, bool),
+    Replace(Arc<Vec<Item>>, bool),
 }
 
 pub enum Reply {
@@ -69,7 +69,7 @@ impl State {
             Command::Inspect(item) => Ok(Reply::Preview(
                 files::preview(&item, &self.stop).map_err(|e| e.to_string()),
             )),
-            Command::Save(items) => {
+            Command::Save(items, force) => {
                 let picker = if items.len() == 1 {
                     Picker::Save(items[0].suggested_name())
                 } else {
@@ -83,20 +83,20 @@ impl State {
                 } else {
                     Target::Folder(path)
                 };
-                Ok(self.process(items, target))
+                Ok(self.process(items, target, force))
             }
-            Command::Replace(items) => Ok(self.process(items, Target::Replace)),
+            Command::Replace(items, force) => Ok(self.process(items, Target::Replace, force)),
         }
     }
 
-    fn process(&self, items: Arc<Vec<Item>>, target: Target) -> Reply {
+    fn process(&self, items: Arc<Vec<Item>>, target: Target, force: bool) -> Reply {
         let mut updated = matches!(target, Target::Replace).then(|| items.as_ref().clone());
         let mut results = Vec::with_capacity(items.len());
         for (index, item) in items.iter().enumerate() {
             if self.stop.load(Ordering::Relaxed) {
                 break;
             }
-            match files::clean(item, &target, &self.stop) {
+            match files::clean(item, &target, &self.stop, force) {
                 Ok(saved) => {
                     if let (Some(list), Some(new)) = (&mut updated, saved.updated) {
                         list[index] = new;
@@ -126,8 +126,8 @@ impl Job {
         let (description, writing) = match &command {
             Command::Inspect(_) => ("Reading metadata", false),
             Command::Open { .. } | Command::Forwarded(_) => ("Scanning files", false),
-            Command::Save(_) => ("Saving clean copies", true),
-            Command::Replace(_) => ("Replacing originals", true),
+            Command::Save(_, _) => ("Saving clean copies", true),
+            Command::Replace(_, _) => ("Replacing originals", true),
         };
         let thread = thread::spawn(move || runner.run(command).unwrap_or_else(Reply::Message));
         Self {

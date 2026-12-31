@@ -257,7 +257,7 @@ fn recursive_copy_skips_links_hidden_and_unsupported_and_never_clobbers() {
     let (items, skips) =
         files::discover(vec![input.clone()], true, &stop, &AtomicUsize::new(0)).unwrap();
     assert_eq!((items.len(), skips), (1, 4));
-    files::clean(&items[0], &Target::Folder(output.clone()), &stop).unwrap();
+    files::clean(&items[0], &Target::Folder(output.clone()), &stop, false).unwrap();
     assert_eq!(
         fs::read(output.join("sub/image-clean.notpng")).unwrap(),
         b"existing"
@@ -279,10 +279,10 @@ fn replace_refreshes_metadata_and_respects_cancellation_and_hard_links() {
     fs::write(&path, tagged_png()).unwrap();
     let item = pick(&path);
     let stop = AtomicBool::new(true);
-    assert!(files::clean(&item, &Target::Replace, &stop).is_err());
+    assert!(files::clean(&item, &Target::Replace, &stop, false).is_err());
     stop.store(false, Ordering::Relaxed);
     assert_eq!(files::preview(&item, &stop).unwrap().blocks, 1);
-    let new = files::clean(&item, &Target::Replace, &stop)
+    let new = files::clean(&item, &Target::Replace, &stop, false)
         .unwrap()
         .updated
         .unwrap();
@@ -294,7 +294,7 @@ fn replace_refreshes_metadata_and_respects_cancellation_and_hard_links() {
     );
     fs::write(&path, tagged_png()).unwrap();
     fs::hard_link(&path, temp.0.join("linked")).unwrap();
-    assert!(files::clean(&pick(&path), &Target::Replace, &stop).is_err());
+    assert!(files::clean(&pick(&path), &Target::Replace, &stop, false).is_err());
 }
 
 #[test]
@@ -304,13 +304,13 @@ fn failed_writes_and_changed_sources_are_safe() {
     fs::write(&path, tagged_png()).unwrap();
     let before = pick(&path);
     let stop = AtomicBool::new(false);
-    assert!(files::clean(&before, &Target::File(path.clone()), &stop).is_err());
+    assert!(files::clean(&before, &Target::File(path.clone()), &stop, false).is_err());
     let broken = &tagged_png()[..50];
     fs::write(&path, broken).unwrap();
-    assert!(files::clean(&before, &Target::Replace, &stop).is_err());
+    assert!(files::clean(&before, &Target::Replace, &stop, false).is_err());
     let item = pick(&path);
-    assert!(files::clean(&item, &Target::Replace, &stop).is_err());
-    assert!(files::clean(&item, &Target::File(temp.0.join("copy.png")), &stop).is_err());
+    assert!(files::clean(&item, &Target::Replace, &stop, false).is_err());
+    assert!(files::clean(&item, &Target::File(temp.0.join("copy.png")), &stop, false).is_err());
     assert_eq!(fs::read_dir(&temp.0).unwrap().count(), 1);
     assert_eq!(fs::read(path).unwrap(), broken);
 }
@@ -325,7 +325,7 @@ fn swapped_parent_symlink_is_refused() {
     let after = temp.0.join("after");
     fs::rename(&dir, &after).unwrap();
     symlink(&after, &dir).unwrap();
-    assert!(files::clean(&item, &Target::Replace, &AtomicBool::new(false)).is_err());
+    assert!(files::clean(&item, &Target::Replace, &AtomicBool::new(false), false).is_err());
     assert_eq!(fs::read(after.join("a")).unwrap(), tagged_png());
 }
 
@@ -348,7 +348,7 @@ fn many_files_flatten_safely_and_same_names_remain_distinct() {
     assert_eq!((items.len(), skipped), (32, 0));
     let target = Target::Folder(out.clone());
     for item in items {
-        files::clean(&item, &target, &stop).unwrap();
+        files::clean(&item, &target, &stop, false).unwrap();
     }
     let outputs: Vec<_> = fs::read_dir(out).unwrap().collect();
     assert_eq!(outputs.len(), 32);
@@ -358,6 +358,36 @@ fn many_files_flatten_safely_and_same_names_remain_distinct() {
             fixture!("image.png")
         );
     }
+}
+
+#[test]
+fn clean_without_known_metadata_stays_off_unless_forced() {
+    let temp = Temp::new();
+    let path = temp.0.join("plain.pgm");
+    let bytes = b"P5\n1 1\n255\nX";
+    fs::write(&path, bytes).unwrap();
+    let item = pick(&path);
+    let stop = AtomicBool::new(false);
+    assert_eq!(files::preview(&item, &stop).unwrap().blocks, 0);
+    let kept = files::clean(&item, &Target::Replace, &stop, false).unwrap();
+    assert!(kept.updated.is_none());
+    assert!(kept.note.contains("left unchanged"));
+    assert_eq!(fs::read(&path).unwrap(), bytes);
+    let copy = temp.0.join("copy.pgm");
+    let skipped = files::clean(&item, &Target::File(copy.clone()), &stop, false).unwrap();
+    assert!(skipped.note.contains("left unchanged"));
+    assert!(!copy.exists());
+    let forced = files::clean(&item, &Target::File(copy.clone()), &stop, true).unwrap();
+    assert!(forced.note.contains("dangerous"));
+    assert_eq!(fs::read(&copy).unwrap(), bytes);
+    let replaced = files::clean(&item, &Target::Replace, &stop, true).unwrap();
+    assert!(replaced.updated.is_some());
+    assert!(replaced.note.contains("dangerous"));
+    assert_eq!(fs::read(&path).unwrap(), bytes);
+    assert_eq!(
+        fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
 }
 
 #[test]
