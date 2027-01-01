@@ -319,7 +319,7 @@ fn matroska_and_webm_blank_tags_and_keep_clusters() {
     let raw = matroska(b"matroska", &info_body);
     let (_, clean) = stable(&raw);
     let spaced = em(&[0x7B, 0xA9], b"      ");
-    let expect = crc32fast::hash(&spaced).to_be_bytes();
+    let expect = crc32fast::hash(&spaced).to_le_bytes();
     let at = clean.windows(2).position(|w| w == [0xBF, 0x84]).unwrap();
     assert_eq!(&clean[at + 2..at + 6], &expect);
 }
@@ -352,6 +352,7 @@ fn heif(brand: &[u8; 4], bad_count: bool) -> Vec<u8> {
     for id in [1u16, 2] {
         iloc_body.extend_from_slice(&id.to_be_bytes());
         iloc_body.extend_from_slice(&0u16.to_be_bytes());
+        iloc_body.extend_from_slice(&0u16.to_be_bytes()); // data_reference_index
         iloc_body.extend_from_slice(&1u16.to_be_bytes());
         iloc_body.extend_from_slice(&0u32.to_be_bytes());
         iloc_body.extend_from_slice(&9u32.to_be_bytes());
@@ -373,8 +374,8 @@ fn heif(brand: &[u8; 4], bad_count: bool) -> Vec<u8> {
         b"mdat",
         &[image.as_slice(), exif.as_slice()].concat(),
     ));
-    raw[iloc_at + 22..iloc_at + 26].copy_from_slice(&(image_at as u32).to_be_bytes());
-    raw[iloc_at + 36..iloc_at + 40]
+    raw[iloc_at + 24..iloc_at + 28].copy_from_slice(&(image_at as u32).to_be_bytes());
+    raw[iloc_at + 40..iloc_at + 44]
         .copy_from_slice(&((image_at + image.len()) as u32).to_be_bytes());
     raw
 }
@@ -398,6 +399,28 @@ fn heic_zeros_exif_item_and_keeps_the_image() {
     assert_eq!(report.format, "AVIF");
     assert_eq!(report.blocks, 0);
     assert_eq!(clean, avif);
+}
+
+#[test]
+fn heif_checks_item_references_and_protects_image_ranges() {
+    let raw = heif(b"avif", false);
+    let base = raw.windows(4).position(|w| w == b"iloc").unwrap() - 4;
+    let image = raw.windows(9).position(|w| w == b"IMAGE!!!!").unwrap() as u32;
+    let (_, clean) = stable(&raw);
+    assert!(clean.windows(9).any(|w| w == b"IMAGE!!!!"));
+    assert!(!clean.windows(9).any(|w| w == b"EXIFDATA!"));
+    for at in [0, image - 1, image, image + 4, image + 10, u32::MAX] {
+        let mut bad = raw.clone();
+        bad[base + 40..base + 44].copy_from_slice(&at.to_be_bytes());
+        assert!(inspect(&mut Cursor::new(&bad)).is_err());
+        assert!(filtered(&bad).is_err());
+    }
+    let mut external = raw.clone();
+    external[base + 37] = 1;
+    assert!(filtered(&external).is_err());
+    let mut duplicate = raw;
+    duplicate[base + 33] = 1;
+    assert!(filtered(&duplicate).is_err());
 }
 
 fn pdf_bytes(author: bool, signed: bool) -> Vec<u8> {

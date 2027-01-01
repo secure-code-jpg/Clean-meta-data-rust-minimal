@@ -4,6 +4,7 @@ mod aac;
 mod archive;
 mod audio;
 mod bmp;
+mod boxes;
 mod compress;
 mod docs;
 mod ebml;
@@ -54,6 +55,17 @@ pub struct Report {
 }
 
 impl Report {
+    fn new(format: &'static str, preview: bool) -> Self {
+        Self {
+            format,
+            blocks: 0,
+            rows: Vec::new(),
+            truncated: false,
+            preview,
+            parsed_exif: false,
+        }
+    }
+
     fn capturing(&self) -> bool {
         self.preview && self.rows.len() < MAX_ROWS
     }
@@ -75,8 +87,10 @@ impl Report {
 
     fn block(&mut self, key: &str, len: usize) {
         self.blocks += 1;
-        if self.preview {
+        if self.capturing() {
             self.row(key, &format!("{len} bytes"));
+        } else if self.preview {
+            self.truncated = true;
         }
     }
 
@@ -297,14 +311,7 @@ pub fn process<R: BufRead + Seek, W: Write + Seek>(
 ) -> io::Result<Report> {
     let format = sniff(r)?.ok_or_else(|| invalid("Unsupported format."))?;
     r.rewind()?;
-    let mut info = Report {
-        format,
-        blocks: 0,
-        rows: vec![],
-        truncated: false,
-        preview,
-        parsed_exif: false,
-    };
+    let mut info = Report::new(format, preview);
     match format {
         "JPEG" => jpeg::filter(r, w, &mut info)?,
         "PNG" => png::filter(r, w, &mut info)?,

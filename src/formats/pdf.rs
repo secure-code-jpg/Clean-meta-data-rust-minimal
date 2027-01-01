@@ -88,8 +88,8 @@ pub(super) fn filter(
     let size = r.seek(SeekFrom::End(0))? as usize;
     require((8..=MAX_FILE).contains(&size), "Unsupported PDF size.")?;
     r.rewind()?;
-    let mut data = Vec::new();
-    io::copy(r, &mut data)?;
+    let mut data = vec![0; size];
+    r.read_exact(&mut data)?;
     let mut doc = Document::load_mem(&data).map_err(|_| invalid("Unsupported PDF."))?;
     if doc.is_encrypted() || doc.was_encrypted() || doc.trailer.has(b"Encrypt") {
         return Err(invalid("Encrypted PDFs cannot be rewritten."));
@@ -98,35 +98,38 @@ pub(super) fn filter(
         return Err(invalid("Signed PDFs cannot be rewritten."));
     }
     info.format = "PDF";
-    let mut changed = false;
-    if let Ok(obj) = doc.trailer.get(b"Info").cloned() {
-        preview_info(&doc, &obj, info);
-        if let Ok(id) = obj.as_reference() {
-            doc.delete_object(id);
+    if let Ok(obj) = doc.trailer.get(b"Info") {
+        if info.preview {
+            preview_info(&doc, obj, info);
+        } else {
+            if let Ok(id) = obj.as_reference() {
+                doc.delete_object(id);
+            }
+            doc.trailer.remove(b"Info");
         }
-        doc.trailer.remove(b"Info");
         info.block("PDF info", 1);
-        changed = true;
     }
-    let meta = doc
-        .catalog()
-        .ok()
-        .and_then(|catalog| catalog.get(b"Metadata").ok().cloned());
-    if let Some(obj) = meta {
-        preview_xmp(&doc, &obj, info);
-        if let Ok(id) = obj.as_reference() {
-            doc.delete_object(id);
-        }
-        if let Ok(catalog) = doc.catalog_mut() {
-            catalog.remove(b"Metadata");
+    if let Ok(obj) = doc.catalog().and_then(|catalog| catalog.get(b"Metadata")) {
+        if info.preview {
+            preview_xmp(&doc, obj, info);
+        } else {
+            if let Ok(id) = obj.as_reference() {
+                doc.delete_object(id);
+            }
+            doc.catalog_mut()
+                .map_err(|_| invalid("Invalid PDF catalog."))?
+                .remove(b"Metadata");
         }
         info.block("PDF metadata", 1);
-        changed = true;
     }
-    if !changed {
+    if info.preview {
+        return Ok(());
+    }
+    if info.blocks == 0 {
         w.write_all(&data)?;
         return Ok(());
     }
+    drop(data);
     doc.save_to(w)
         .map_err(|_| invalid("Could not rewrite the PDF."))?;
     Ok(())

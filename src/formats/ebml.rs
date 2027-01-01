@@ -297,10 +297,11 @@ fn walk(
             let before = state.edits.len();
             walk(r, child, data_end, depth + 1, state)?;
             if let Some((value_at, cover)) = crc {
-                if state.edits.len() > before {
-                    state.edits.sort_by_key(|edit| edit.at);
-                    let sum = hash_range(r, cover, data_end, state.edits)?;
-                    let bytes = sum.to_be_bytes();
+                if !state.info.preview && state.edits.len() > before {
+                    state.edits[before..].sort_unstable_by_key(|edit| edit.at);
+                    let sum = hash_range(r, cover, data_end, &state.edits[before..])?;
+                    // EBML CRC-32 uses little-endian storage (RFC 8794, section 11.1).
+                    let bytes = sum.to_le_bytes();
                     let mut current = [0u8; 4];
                     read_at(r, value_at, &mut current)?;
                     if current != bytes {
@@ -385,7 +386,13 @@ pub(super) fn filter(
         state.format
     };
     info.format = format;
-    edits.sort_by_key(|edit| edit.at);
+    if info.preview {
+        // The walker has already validated the element hierarchy. Neither
+        // cluster bytes nor replacement CRCs are needed to list the tags.
+        r.seek(SeekFrom::End(0))?;
+        return Ok(());
+    }
+    edits.sort_unstable_by_key(|edit| edit.at);
     let mut pos = 0u64;
     for edit in &edits {
         require(

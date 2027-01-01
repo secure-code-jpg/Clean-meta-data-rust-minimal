@@ -1,27 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! HEIC and AVIF item metadata. Image extents and the `meta` box stay in place.
 use super::*;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 const MAX_FILE: u64 = 1024 * 1024 * 1024;
-const XMP: [u8; 16] = [
-    0xbe, 0x7a, 0xcf, 0xcb, 0x97, 0xa9, 0x42, 0xe8, 0x9c, 0x71, 0x99, 0x94, 0x91, 0xe3, 0xaf, 0xac,
-];
-
-struct Edit {
-    at: u64,
-    zeros: u64,
-    data: Vec<u8>,
-}
-
-struct Head {
-    pos: u64,
-    large: bool,
-    kind: [u8; 4],
-    payload: u64,
-    end: u64,
-}
-
 struct Item {
     kind: [u8; 4],
     mime: String,
@@ -37,10 +19,12 @@ struct Extent {
 }
 
 struct Job<'a> {
-    edits: &'a mut Vec<Edit>,
+    edits: &'a mut Vec<boxes::Edit>,
     info: &'a mut Report,
     boxes: usize,
-    idat: Option<u64>,
+    mdat: Vec<(u64, u64)>,
+    idat: Option<(u64, u64)>,
+    seen_meta: bool,
     iloc: Option<(u64, u64)>,
     iinf: Option<(u64, u64)>,
     pitm: Option<(u64, u64)>,
@@ -90,72 +74,6 @@ fn is_zero(r: &mut (impl Read + Seek), mut at: u64, mut len: u64) -> io::Result<
     Ok(true)
 }
 
-fn read_box(r: &mut (impl Read + Seek), pos: u64, end: u64) -> io::Result<Head> {
-    let mut head = [0u8; 8];
-    read_at(r, pos, &mut head)?;
-    let small = u32::from_be_bytes([head[0], head[1], head[2], head[3]]);
-    let kind = [head[4], head[5], head[6], head[7]];
-    let large = small == 1;
-    let mut header = if large { 16u64 } else { 8 };
-    if kind == *b"uuid" {
-        header += 16;
-    }
-    let size = if large {
-        let mut wide = [0u8; 8];
-        read_at(r, pos + 8, &mut wide)?;
-        u64::from_be_bytes(wide)
-    } else if small == 0 {
-        end - pos
-    } else {
-        u64::from(small)
-    };
-    require(size >= header && pos + size <= end, "Truncated HEIF box.")?;
-    Ok(Head {
-        pos,
-        large,
-        kind,
-        payload: pos + header,
-        end: pos + size,
-    })
-}
-
-fn is_xmp(r: &mut (impl Read + Seek), head: &Head) -> io::Result<bool> {
-    if head.kind != *b"uuid" {
-        return Ok(false);
-    }
-    let mut id = [0u8; 16];
-    let at = head.payload - 16;
-    read_at(r, at, &mut id)?;
-    Ok(id == XMP)
-}
-
-fn clear_box(r: &mut (impl Read + Seek), head: &Head, job: &mut Job<'_>) -> io::Result<()> {
-    let keep = if head.large { 16 } else { 8 };
-    let already =
-        head.kind == *b"free" && is_zero(r, head.pos + keep, head.end - (head.pos + keep))?;
-    if already {
-        return Ok(());
-    }
-    if head.kind != *b"free" {
-        job.edits.push(Edit {
-            at: head.pos + 4,
-            zeros: 0,
-            data: b"free".to_vec(),
-        });
-    }
-    let len = head.end - (head.pos + keep);
-    if len > 0 && !is_zero(r, head.pos + keep, len)? {
-        job.edits.push(Edit {
-            at: head.pos + keep,
-            zeros: len,
-            data: Vec::new(),
-        });
-    }
-    job.info
-        .block("HEIF metadata", (head.end - head.pos) as usize);
-    Ok(())
-}
-
 fn walk(
     r: &mut (impl Read + Seek),
     start: u64,
@@ -165,23 +83,31 @@ fn walk(
 ) -> io::Result<()> {
     require(depth <= 16, "HEIF nesting is too deep.")?;
     let mut pos = start;
-    while pos + 8 <= end {
+    while pos < end {
         job.boxes += 1;
         require(job.boxes <= 100_000, "Too many HEIF boxes.")?;
-        let head = read_box(r, pos, end)?;
-        if head.kind == *b"udta" || is_xmp(r, &head)? {
-            clear_box(r, &head, job)?;
+        let head = boxes::Header::read(r, pos, end)?;
+        let span = (head.payload, head.end);
+        if head.kind == *b"udta" || head.is_xmp(r)? {
+            head.clear(job.edits, job.info, "HEIF metadata");
         } else if head.kind == *b"meta" && depth == 0 {
+            require(!job.seen_meta, "Multiple HEIF meta boxes.")?;
+            job.seen_meta = true;
             require(head.payload + 4 <= head.end, "Truncated HEIF meta.")?;
             walk(r, head.payload + 4, head.end, depth + 1, job)?;
-        } else if head.kind == *b"iloc" {
-            job.iloc = Some((head.payload, head.end));
-        } else if head.kind == *b"iinf" {
-            job.iinf = Some((head.payload, head.end));
-        } else if head.kind == *b"pitm" {
-            job.pitm = Some((head.payload, head.end));
-        } else if head.kind == *b"idat" {
-            job.idat = Some(head.payload);
+        } else if head.kind == *b"mdat" && depth == 0 {
+            job.mdat.push(span);
+        } else if depth == 1 {
+            let slot = match &head.kind {
+                b"iloc" => Some(&mut job.iloc),
+                b"iinf" => Some(&mut job.iinf),
+                b"pitm" => Some(&mut job.pitm),
+                b"idat" => Some(&mut job.idat),
+                _ => None,
+            };
+            if let Some(slot) = slot {
+                require(slot.replace(span).is_none(), "Duplicate HEIF item box.")?;
+            }
         }
         pos = head.end;
     }
@@ -303,9 +229,10 @@ fn parse_iinf(data: &[u8]) -> io::Result<HashMap<u32, Item>> {
     let mut items = HashMap::new();
     for _ in 0..count {
         let (size, id, item) = parse_infe(&data[at..])?;
-        items.insert(id, item);
+        require(items.insert(id, item).is_none(), "Duplicate HEIF item.")?;
         at += size;
     }
+    require(at == data.len(), "Malformed HEIF item info.")?;
     Ok(items)
 }
 
@@ -363,6 +290,7 @@ fn parse_iloc(data: &[u8]) -> io::Result<Vec<Extent>> {
     };
     require(count <= 100_000, "Too many HEIF items.")?;
     let mut extents = Vec::new();
+    let mut ids = HashSet::new();
     for _ in 0..count {
         let id = if version < 2 {
             require(at + 2 <= data.len(), "Truncated HEIF locations.")?;
@@ -383,11 +311,22 @@ fn parse_iloc(data: &[u8]) -> io::Result<Vec<Extent>> {
         } else {
             0
         };
+        require(ids.insert(id), "Duplicate HEIF item location.")?;
+        require(method <= 1, "Unsupported HEIF construction method.")?;
+        // data_reference_index precedes base_offset, including in version 0.
+        require(
+            data.get(at..at + 2) == Some(&[0, 0]),
+            "External or incomplete HEIF data reference.",
+        )?;
+        at += 2;
         let base = read_int(data, &mut at, base_size)?;
         require(at + 2 <= data.len(), "Truncated HEIF locations.")?;
         let extent_count = u16::from_be_bytes([data[at], data[at + 1]]) as usize;
         at += 2;
-        require(extent_count <= 4096, "Too many HEIF extents.")?;
+        require(
+            extent_count <= 4096 && extents.len() + extent_count <= 100_000,
+            "Too many HEIF extents.",
+        )?;
         for _ in 0..extent_count {
             if (version == 1 || version == 2) && index_size > 0 {
                 let _index = read_int(data, &mut at, index_size)?;
@@ -421,73 +360,82 @@ fn is_metadata(item: &Item) -> bool {
     false
 }
 
-fn zero_extent(
-    r: &mut (impl Read + Seek),
-    at: u64,
-    len: u64,
-    file_len: u64,
-    job: &mut Job<'_>,
-) -> io::Result<()> {
-    require(
-        at.checked_add(len).is_some_and(|end| end <= file_len),
-        "HEIF extent is out of range.",
-    )?;
-    if len > 0 && !is_zero(r, at, len)? {
-        job.edits.push(Edit {
-            at,
-            zeros: len,
-            data: Vec::new(),
-        });
-        job.info.block("HEIF item", len as usize);
-    }
-    Ok(())
-}
-
-fn apply_items(r: &mut (impl Read + Seek), file_len: u64, job: &mut Job<'_>) -> io::Result<()> {
+fn apply_items(r: &mut (impl Read + Seek), job: &mut Job<'_>) -> io::Result<()> {
     let Some((start, end)) = job.iinf else {
-        return Ok(());
+        return require(job.iloc.is_none(), "Missing HEIF item info.");
     };
     let items = parse_iinf(&slurp(r, start, end)?)?;
+    let mut targets: HashSet<u32> = items
+        .iter()
+        .filter_map(|(&id, item)| is_metadata(item).then_some(id))
+        .collect();
     let primary = if let Some((start, end)) = job.pitm {
         Some(parse_pitm(&slurp(r, start, end)?)?)
     } else {
         None
     };
     let Some((start, end)) = job.iloc else {
-        if items.values().any(is_metadata) {
-            return Err(invalid("HEIF metadata item has no location."));
-        }
-        return Ok(());
+        return require(targets.is_empty(), "Missing HEIF metadata locations.");
     };
     let extents = parse_iloc(&slurp(r, start, end)?)?;
+    if targets.is_empty() {
+        return Ok(());
+    }
+
+    // Validate every range before touching metadata. Image items can share
+    // bytes with one another, but a metadata edit must be exclusive.
+    let mut ranges = Vec::with_capacity(extents.len());
     for extent in extents {
-        let Some(item) = items.get(&extent.id) else {
-            continue;
+        let item = items
+            .get(&extent.id)
+            .ok_or_else(|| invalid("Unknown HEIF item."))?;
+        let wipe = is_metadata(item);
+        if wipe {
+            require(
+                !item.protected && primary != Some(extent.id),
+                "Protected or primary HEIF metadata.",
+            )?;
+            targets.remove(&extent.id);
+        }
+        let offset = extent
+            .base
+            .checked_add(extent.offset)
+            .ok_or_else(|| invalid("HEIF offset overflow."))?;
+        let (at, limit) = if extent.method == 1 {
+            let (base, end) = job.idat.ok_or_else(|| invalid("Missing HEIF item data."))?;
+            require(offset <= end - base, "Invalid HEIF item offset.")?;
+            (base + offset, end)
+        } else {
+            let index = job.mdat.partition_point(|&(_, end)| end <= offset);
+            let &(base, end) = job
+                .mdat
+                .get(index)
+                .ok_or_else(|| invalid("Missing HEIF media data."))?;
+            require(offset >= base, "HEIF item outside media data.")?;
+            (offset, end)
         };
-        if !is_metadata(item) {
-            continue;
+        require(
+            extent.len > 0 && extent.len <= limit - at,
+            "HEIF item exceeds its data box.",
+        )?;
+        ranges.push((at, at + extent.len, wipe));
+    }
+    require(targets.is_empty(), "Missing HEIF metadata extent.")?;
+    ranges.sort_unstable();
+    let (mut last_end, mut last_wipe) = (0, 0);
+    for (at, end, wipe) in ranges {
+        require(
+            at >= last_wipe && (!wipe || at >= last_end),
+            "HEIF metadata overlaps another item.",
+        )?;
+        last_end = last_end.max(end);
+        if wipe {
+            last_wipe = end;
+            if !is_zero(r, at, end - at)? {
+                job.edits.push(boxes::Edit::zero(at, end - at));
+                job.info.block("HEIF item", (end - at) as usize);
+            }
         }
-        if item.protected {
-            return Err(invalid("Protected HEIF metadata cannot be rewritten."));
-        }
-        if primary == Some(extent.id) {
-            continue;
-        }
-        if extent.len == 0 {
-            return Err(invalid("HEIF metadata extent has no length."));
-        }
-        let origin = match extent.method {
-            0 => 0,
-            1 => job
-                .idat
-                .ok_or_else(|| invalid("HEIF item data is missing."))?,
-            _ => return Err(invalid("HEIF item offsets are not file offsets.")),
-        };
-        let at = origin
-            .checked_add(extent.base)
-            .and_then(|value| value.checked_add(extent.offset))
-            .ok_or_else(|| invalid("HEIF extent is out of range."))?;
-        zero_extent(r, at, extent.len, file_len, job)?;
     }
     Ok(())
 }
@@ -516,42 +464,15 @@ pub(super) fn filter(
             edits: &mut edits,
             info,
             boxes: 0,
+            seen_meta: false,
+            mdat: Vec::new(),
             idat: None,
             iloc: None,
             iinf: None,
             pitm: None,
         };
         walk(r, 0, size, 0, &mut job)?;
-        apply_items(r, size, &mut job)?;
+        apply_items(r, &mut job)?;
     }
-    edits.sort_by_key(|edit| edit.at);
-    let mut pos = 0u64;
-    let mut buf = [0u8; 8192];
-    let zeros = [0u8; 8192];
-    for edit in &edits {
-        require(edit.at >= pos && edit.at <= size, "Overlapping HEIF edit.")?;
-        r.seek(SeekFrom::Start(pos))?;
-        let mut left = edit.at - pos;
-        while left > 0 {
-            let n = (left as usize).min(buf.len());
-            r.read_exact(&mut buf[..n])?;
-            w.write_all(&buf[..n])?;
-            left -= n as u64;
-        }
-        if edit.data.is_empty() {
-            let mut n = edit.zeros;
-            while n > 0 {
-                let k = (n as usize).min(zeros.len());
-                w.write_all(&zeros[..k])?;
-                n -= k as u64;
-            }
-            pos = edit.at + edit.zeros;
-        } else {
-            w.write_all(&edit.data)?;
-            pos = edit.at + edit.data.len() as u64;
-        }
-    }
-    r.seek(SeekFrom::Start(pos))?;
-    io::copy(r, w)?;
-    Ok(())
+    boxes::apply(r, w, size, edits, info.preview)
 }
