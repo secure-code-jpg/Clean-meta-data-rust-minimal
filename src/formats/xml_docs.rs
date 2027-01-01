@@ -95,9 +95,7 @@ fn root(node: &BytesStart<'_>, w: &mut impl Write, info: &mut Report) -> io::Res
     let name = node.name().into_inner().as_bytes();
     let valid = match format {
         "KRA" => name == b"document-info",
-        "Flat ODF" => {
-            valid_namespace && info.format != format && name == b"office:document"
-        }
+        "Flat ODF" => valid_namespace && info.format != format && name == b"office:document",
         "draw.io" => name == b"mxfile",
         "XSPF" => valid_namespace && name == b"playlist",
         "TCX" => valid_namespace && name == b"TrainingCenterDatabase",
@@ -112,7 +110,11 @@ fn root(node: &BytesStart<'_>, w: &mut impl Write, info: &mut Report) -> io::Res
             if editor_key(a.key.into_inner().as_bytes()) {
                 continue;
             }
-            let quote = if a.value.as_bytes().contains(&b'"') { b'\'' } else { b'"' };
+            let quote = if a.value.as_bytes().contains(&b'"') {
+                b'\''
+            } else {
+                b'"'
+            };
             w.write_all(b" ")?;
             w.write_all(a.key.into_inner().as_bytes())?;
             w.write_all(&[b'=', quote])?;
