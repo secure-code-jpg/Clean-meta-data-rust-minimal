@@ -346,6 +346,40 @@ fn apk_and_renamed_zip_refuse_preview_copy_and_replacement() {
 }
 
 #[test]
+fn unsafe_gzip_and_sqlite_refuse_copy_and_replacement() {
+    let member = hex("1f8b0808d202964902ff7365637265742e74787400cb48cdc9c9070086a6103605000000");
+    let gzip = [member.clone(), member].concat();
+    let mut sqlite = vec![0u8; 108];
+    sqlite[..16].copy_from_slice(b"SQLite format 3\0");
+    sqlite[60..64].copy_from_slice(&1u32.to_be_bytes());
+
+    for (name, bytes, message) in [
+        ("joined.gz", gzip, "Concatenated gzip members"),
+        ("data.sqlite", sqlite, "SQLite databases are refused"),
+    ] {
+        let temp = Temp::new();
+        let path = temp.0.join(name);
+        let copy = temp.0.join("cleaned");
+        fs::write(&path, &bytes).unwrap();
+        let item = pick(&path);
+        let stop = AtomicBool::new(false);
+        let error = preview(&item, &stop).err().expect("Preview must fail");
+        assert!(error.to_string().contains(message));
+        for force in [false, true] {
+            for target in [Target::Replace, Target::File(copy.clone())] {
+                let error = files::clean(&item, &target, &stop, force)
+                    .err()
+                    .expect("Unsafe rewrite must fail");
+                assert!(error.to_string().contains(message));
+                assert_eq!(fs::read(&path).unwrap(), bytes);
+                assert!(!copy.exists());
+                assert_eq!(fs::read_dir(&temp.0).unwrap().count(), 1);
+            }
+        }
+    }
+}
+
+#[test]
 fn failed_writes_and_changed_sources_are_safe() {
     let temp = Temp::new();
     let path = temp.0.join("p.png");

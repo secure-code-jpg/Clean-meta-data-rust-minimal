@@ -66,18 +66,18 @@ fn mov_and_m4a_are_labeled_and_m4p_is_refused() {
 }
 
 #[test]
-fn sqlite_clears_header_fields_only() {
+fn sqlite_refuses_functional_header_rewrites() {
     let mut raw = vec![0u8; 108];
     raw[..16].copy_from_slice(b"SQLite format 3\0");
     raw[60..64].copy_from_slice(&0x0102_0304u32.to_be_bytes());
     raw[68..72].copy_from_slice(&0x0A0B_0C0Du32.to_be_bytes());
     raw[100..].copy_from_slice(b"ROWDATA!");
-    let (report, clean) = stable(&raw);
-    assert_eq!(report.format, "SQLite");
-    assert_eq!(report.blocks, 2);
-    assert_eq!(&clean[60..64], &[0; 4]);
-    assert_eq!(&clean[68..72], &[0; 4]);
-    assert_eq!(&clean[100..], b"ROWDATA!");
+    let error = inspect(&mut Cursor::new(&raw)).unwrap_err();
+    assert!(error.to_string().contains("SQLite databases are refused"));
+    let mut out = Cursor::new(Vec::new());
+    let error = process(&mut Cursor::new(&raw), &mut out, false).unwrap_err();
+    assert!(error.to_string().contains("SQLite databases are refused"));
+    assert!(out.into_inner().is_empty());
 }
 
 fn adts(payload: &[u8]) -> Vec<u8> {

@@ -420,7 +420,9 @@ fn run(
         "Debian" => markup::debian(r, w, &mut info)?,
         "MP4" => mp4::filter(r, w, &mut info)?,
         "PDF" => pdf::filter(r, w, &mut info)?,
-        "SQLite" => sqlite::filter(r, w, &mut info)?,
+        "SQLite" => {
+            sealed::refuse("SQLite databases are refused to preserve application compatibility.")?
+        }
         "TIFF" | "CR2" | "NEF" | "ARW" | "ORF" | "RW2" | "PEF" | "SRW" => {
             tiff::filter(r, w, &mut info)?
         }

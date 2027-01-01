@@ -199,7 +199,7 @@ fn package(files: &[(&str, &[u8], bool)], label_check: &str) -> Vec<u8> {
 
 #[test]
 fn epub_strips_opf_identity_and_keeps_the_text() {
-    let opf = br#"<?xml version="1.0"?><package><dc:creator>Secret</dc:creator><meta name="generator">Tool</meta><dc:title>Kept</dc:title></package>"#;
+    let opf = br#"<?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="book-id"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="book-id">urn:example:book</dc:identifier><dc:language>en</dc:language><dc:title>Kept</dc:title><dc:creator>Secret</dc:creator><meta property="dcterms:modified">2026-01-01T00:00:00Z</meta><meta property="generator">Tool</meta></metadata><manifest><item id="nav" href="chap.xhtml" media-type="application/xhtml+xml" properties="nav"/></manifest><spine><itemref idref="nav"/></spine></package>"#;
     let clean = package(
         &[
             ("mimetype", b"application/epub+zip" as &[u8], true),
@@ -211,6 +211,9 @@ fn epub_strips_opf_identity_and_keeps_the_text() {
     let opf = text_in(&clean, "OEBPS/content.opf");
     assert!(!opf.contains("Secret") && !opf.contains("Tool"));
     assert!(opf.contains("Kept"));
+    assert!(opf.contains(r#"<meta property="dcterms:modified">2026-01-01T00:00:00Z</meta>"#));
+    assert!(opf.contains(r#"<dc:identifier id="book-id">urn:example:book</dc:identifier>"#));
+    assert!(opf.contains("<dc:language>en</dc:language>"));
     assert_eq!(text_in(&clean, "OEBPS/chap.xhtml"), "<p>kept</p>");
     assert_eq!(text_in(&clean, "mimetype"), "application/epub+zip");
 }

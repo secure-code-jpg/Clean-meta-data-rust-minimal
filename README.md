@@ -87,7 +87,7 @@ The table lists what each cleaner removes and what it preserves. Some entries ar
 | HTML | Comments outside scripts and styles, plus author, generator and similar meta tags | Does not reformat the page or change visible text. |
 | RTF | Info, user, generator, revision, template and password groups | Copies the document body, including escaped braces. |
 | MIDI | Text, copyright, track name, lyrics, markers, cue points and sequencer-specific events | Keeps notes, tempo, time signature and timing. |
-| Gzip | Original filename, comment, extra field, modification time and source operating system | Ordinary gzip keeps its compressed payload and trailer. Recognized SVG drawings use the SVGZ filter. |
+| Gzip | Original filename, comment, extra field, modification time and source operating system | Ordinary gzip validates one member and keeps its compressed payload and trailer (512 MiB compressed and expanded limits). Concatenated members and trailing data are refused. Recognized SVG drawings use the SVGZ filter. |
 | TAR | User and group ids and names, modification time, and selected pax records | POSIX ustar only. File contents, names and modes stay. Sparse archives are rejected. |
 | EML | Transport and client headers such as `Received`, `Return-Path`, `Message-ID`, `User-Agent` and `X-*` | Keeps From, To, Subject, Date, MIME structure and the body. |
 | MBOX | The same transport headers in each message | Keeps `From ` separators, message headers that are not in that list, and bodies. |
@@ -96,7 +96,7 @@ The table lists what each cleaner removes and what it preserves. Some entries ar
 | Atom | `generator` and comments | Keeps entries and other elements. |
 | Debian control, `.dsc` | `Maintainer`, `Uploaders`, `Changed-By` and `X-*` | Keeps package, version, file lists and checksums. Signed PGP armor is rejected. |
 | ZIP | Archive and entry comments, extra fields and modification times | Stored and Deflate only. Names and payloads stay. A second pass copies the rewritten archive. |
-| EPUB | Those ZIP fields, OPF comments, and creator, contributor, publisher, date, rights and selected `meta` properties | Keeps the package layout, text and images. |
+| EPUB | Those ZIP fields, OPF comments, and creator, contributor, publisher, date, rights and selected `meta` properties | Keeps the package layout, text, images and the required EPUB 3 modification date. |
 | JAR, CBZ | ZIP comments, extra fields and modification times | Does not edit manifests or `ComicInfo.xml`. A `.cbr` file that is a ZIP is cleaned the same way. |
 | APK | None. Recognized and refused | ZIP metadata changes invalidate modern Android APK signatures. Archives containing a root `AndroidManifest.xml` are refused even if renamed. |
 | bzip2, xz | None. These streams have no filename or time field | The header is checked and the compressed bytes are copied. They are not decompressed. |
@@ -148,7 +148,7 @@ The table lists what each cleaner removes and what it preserves. Some entries ar
 | WOFF | Copyright, designer and similar name IDs, plus metadata and private blocks | Family, subfamily and the other font tables stay. |
 | TTF, OTF | The same name IDs | Family, subfamily, glyph outlines and other tables stay. The font checksum is updated. |
 | WOFF2 | Metadata and private blocks | Name tables stay compressed and are not rewritten. |
-| SQLite | `user_version` and `application_id` | Pages, schema and rows stay. |
+| SQLite | None. Recognized and refused | Application identifiers and version fields can control file compatibility and schema migrations. |
 | ISO 9660 | Volume, publisher, preparer, application and file-id fields, and the four volume dates | Primary and Joliet descriptors only. File names, directory records and the Joliet escape bytes stay. |
 | DOC, XLS, PPT | Summary property streams and directory timestamps | The document stream is copied. Property streams keep their length. Other compound files are declined. |
 | Outlook `.msg` | Sender, creator, transport and client property streams, plus matching fixed properties and directory times | Subject and body streams stay. Lengths stay. |

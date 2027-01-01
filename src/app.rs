@@ -47,9 +47,9 @@ fn retained(format: &str) -> Option<&'static str> {
         }
         "EML" | "MBOX" => "Senders, recipients, message text and attachments remain.",
         "ICS" | "vCard" => "Names, addresses, phone numbers and event details can remain.",
-        "SQLite" => "All tables and rows remain. Only two database header fields change.",
+        "SQLite" => "Database files are refused to preserve application compatibility.",
         "SVGZ" | "SVG" | "HTML" => "Links, embedded files and scripts can remain.",
-        "EPUB" => "Book text, images and filenames remain.",
+        "EPUB" => "Book text, images, filenames and the required modification date remain.",
         "TXT" => "Plain text is copied unchanged.",
         _ => return None,
     })

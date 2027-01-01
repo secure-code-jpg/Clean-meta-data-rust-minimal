@@ -77,12 +77,13 @@ fn safe_name(name: &str) -> bool {
 
 fn opf_meta(tag: &[u8]) -> bool {
     let local = local_name(tag_name(tag));
+    // EPUB 3 requires dcterms:modified; keep it rather than deleting it.
     if local.eq_ignore_ascii_case(b"meta") {
         let value = attr(tag, b"name").or_else(|| attr(tag, b"property"));
         return value.is_some_and(|v| {
             matches!(
                 v.to_ascii_lowercase().as_slice(),
-                b"generator" | b"dcterms:modified" | b"calibre:timestamp"
+                b"generator" | b"calibre:timestamp"
             )
         });
     }

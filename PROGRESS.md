@@ -1,5 +1,10 @@
 # plain-clean progress
 
+## Format safety follow-up
+
+- Retain the required EPUB 3 modification timestamp; refuse SQLite rewrites and concatenated or damaged ordinary gzip streams. Bound gzip validation to 512 MiB compressed and expanded, preserving compressed bytes for supported single members.
+- Reject overflowing PAX lengths without panicking. Added synthetic parser and file-preservation regressions; GitHub checks pending.
+
 ## Twenty additional file types
 
 - Added flat LibreOffice text, spreadsheet, presentation and drawing files, plus Visio drawings, stencils and templates. These use the existing Office property choices.
@@ -33,7 +38,7 @@
 - Documents include DOCX, XLSX, PPTX, ODT, ODS, ODP, ODG, ODF, ODC, ODI, ODM, DOC, XLS, PPT, PDF, RTF, HTML, EML, MBOX, ICS, vCard, RSS, Atom, Debian control text, patches, shell scripts, checksum notes, plain text, Open Board files, PostScript, subtitles, lyrics, SubRip, OPML, GPX, KML, FictionBook, AbiWord, COLLADA, PLY, STL, glTF, MOBI, torrents, ar and cpio. Outlook messages clear sender fields and keep the body.
 - Images include JPEG, PNG, still and animated WebP, GIF, BMP, ICO, CUR, TGA, TIFF, DNG, camera RAW, RAF, JPEG XL, HEIC, AVIF, JPEG 2000, PSD, XCF, HDR, PFM, XPM, XBM, FITS, ILBM, DjVu, SVG, PBM, PGM, PPM and PAM.
 - Audio includes native FLAC, AU, WAV, AIFF, AIFC, MP3, AAC, MIDI, Ogg Opus, Ogg Vorbis, CAF, DSF, DSDIFF, WMA and MOD, XM, S3M and IT titles. AVI, WMV and SWF are included with the containers.
-- ZIP, EPUB, JAR, CBZ, KMZ, 3MF and iWork packages have container timestamps and comments removed. APKs are recognized and refused because rewriting ZIP metadata can invalidate their signatures. EPUB, KMZ, 3MF and iWork also clear selected property text. Gzip, bzip2, xz, zstd, ustar and 7z are handled without unpacking their payloads. MP4, MOV and M4A user-data boxes are cleared in place. 3GP and M4V are refused. Matroska and WebM tags are blanked without entering clusters. ISO 9660 volume names are blanked. TTF, OTF and WOFF names and SQLite header ids are cleared. Flatpak bundles, KeePass databases and RAR archives are recognized and declined.
+- ZIP, EPUB, JAR, CBZ, KMZ, 3MF and iWork packages have container timestamps and comments removed. APKs are recognized and refused because rewriting ZIP metadata can invalidate their signatures. EPUB, KMZ, 3MF and iWork also clear selected property text. Ordinary gzip validates a bounded single member without storing decompressed bytes; bzip2, xz, zstd, ustar and 7z do not unpack payloads. MP4, MOV and M4A user-data boxes are cleared in place. 3GP and M4V are refused. Matroska and WebM tags are blanked without entering clusters. ISO 9660 volume names are blanked. TTF, OTF and WOFF names are cleared. SQLite databases, Flatpak bundles, KeePass databases and RAR archives are recognized and declined.
 - Automated media and file-safety tests, locked dependencies, desktop metadata and Wayland-only Flatpak packaging.
 
 ## Verification
