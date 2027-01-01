@@ -1,6 +1,44 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! One gzip member. The compressed payload and trailer are copied unchanged.
+//! Ordinary gzip members retain their compressed payload. Recognized SVGZ
+//! drawings go through the SVG cleaner under a fixed expansion limit.
 use super::*;
+use flate2::{bufread::{DeflateDecoder,GzDecoder},write::GzEncoder,Compression};
+use std::io::{BufReader,BufWriter};
+
+fn drawing(r:&mut (impl BufRead+Seek))->io::Result<bool>{
+    let pos=r.stream_position()?;
+    let mut sample=Vec::with_capacity(4096);
+    // Probe only a bounded raw Deflate prefix after the validated header.
+    // Non-SVG gzip retains the original pass-through behavior.
+    let _=DeflateDecoder::new((&mut *r).take(64*1024)).take(4096).read_to_end(&mut sample);
+    r.seek(SeekFrom::Start(pos))?;
+    Ok(xml_docs::root_name(&sample)==Some(b"svg") || markup::text_kind(&sample)==Some("SVG"))
+}
+
+fn svgz(r:&mut(impl BufRead+Seek),w:&mut impl Write,info:&mut Report)->io::Result<()>{
+    const LIMIT:u64=32*1024*1024;
+    info.format="SVGZ";
+    require(r.seek(SeekFrom::End(0))?<=LIMIT,"Compressed SVG too large.")?;
+    r.rewind()?;
+    {
+        let gz=GzDecoder::new(&mut *r);
+        let mut xml=BufReader::new(gz.take(LIMIT+1));
+        if info.preview {
+            markup::svg(&mut xml,&mut io::sink(),info)?;
+        }else{
+            let mut encoder=GzEncoder::new(w,Compression::fast());
+            {
+                let mut out=BufWriter::new(&mut encoder);
+                markup::svg(&mut xml,&mut out,info)?;
+                out.flush()?;
+            }
+            encoder.finish()?;
+        }
+        require(xml.get_ref().limit()>0,"SVGZ expands beyond 32 MiB.")?;
+    }
+    require(r.fill_buf()?.is_empty(),"Unexpected data after SVGZ member.")
+}
+
 
 fn cstr(r: &mut impl BufRead, limit: usize) -> io::Result<Vec<u8>> {
     let mut out = Vec::new();
@@ -15,7 +53,7 @@ fn cstr(r: &mut impl BufRead, limit: usize) -> io::Result<Vec<u8>> {
 }
 
 pub(super) fn filter(
-    r: &mut impl BufRead,
+    r: &mut (impl BufRead+Seek),
     w: &mut impl Write,
     info: &mut Report,
 ) -> io::Result<()> {
@@ -55,6 +93,7 @@ pub(super) fn filter(
         let _crc = take::<2>(r)?;
         info.block("Gzip header checksum", 2);
     }
+    if drawing(r)? {return svgz(r,w,info);}
     let mut head = [0; 10];
     head[..3].copy_from_slice(b"\x1f\x8b\x08");
     head[8] = magic[8];

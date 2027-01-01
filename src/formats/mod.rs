@@ -10,6 +10,8 @@ mod compress;
 mod djvu;
 mod docs;
 mod ebml;
+mod exr;
+mod exchange;
 mod flac;
 mod font;
 mod gif;
@@ -19,6 +21,7 @@ mod ico;
 mod iso;
 mod jpeg;
 mod jxl;
+mod lossless;
 mod markup;
 mod media;
 mod midi;
@@ -44,6 +47,7 @@ mod tga;
 mod tiff;
 mod webp;
 mod woff;
+mod xml_docs;
 
 use crate::plain;
 use std::io::{self, BufRead, Read, Seek, SeekFrom, Write};
@@ -238,6 +242,12 @@ pub fn detect(bytes: &[u8]) -> Option<&'static str> {
         Some("WebP")
     } else if bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a") {
         Some("GIF")
+    } else if bytes.starts_with(b"\x76\x2f\x31\x01") {
+        Some("EXR")
+    } else if bytes.starts_with(b"wvpk") {
+        Some("WavPack")
+    } else if bytes.starts_with(b"MAC ") && bytes.len()>=6 && (3980..=5000).contains(&u16::from_le_bytes([bytes[4],bytes[5]])) {
+        Some("APE")
     } else if bytes.starts_with(b"fLaC") {
         Some("FLAC")
     } else if bytes.starts_with(b"\x1f\x8b\x08") && bytes.get(3).is_some_and(|b| b & 0xe0 == 0) {
@@ -260,6 +270,8 @@ pub fn detect(bytes: &[u8]) -> Option<&'static str> {
         Some("AIFC")
     } else if aac::prefix(bytes) {
         Some("AAC")
+    } else if bytes.first()==Some(&0xff) && bytes.get(1).is_some_and(|b| b & 0xe6 == 0xe4) {
+        Some("MP2")
     } else if bytes.starts_with(b"ID3")
         || bytes.first() == Some(&0xff) && bytes.get(1).is_some_and(|b| b & 0xe6 == 0xe2)
     {
@@ -318,6 +330,8 @@ pub fn detect(bytes: &[u8]) -> Option<&'static str> {
         Some(kind)
     } else if stl::text(bytes) {
         Some("STL")
+    } else if let Some(kind) = xml_docs::kind(bytes) {
+        Some(kind)
     } else if let Some(kind) = docs::kind(bytes) {
         Some(kind)
     } else if bytes.len() >= 3 && bytes[0] == b'P' && bytes[2].is_ascii_whitespace() {
@@ -331,7 +345,7 @@ pub fn detect(bytes: &[u8]) -> Option<&'static str> {
     } else if tar::prefix(bytes) {
         Some("TAR")
     } else {
-        markup::text_kind(bytes)
+        exchange::kind(bytes).or_else(||markup::text_kind(bytes))
     }
 }
 
@@ -376,7 +390,11 @@ fn run(
         "PBM" | "PGM" | "PPM" | "PAM" => netpbm::filter(r, w, &mut info)?,
         "AU" => audio::au(r, w, &mut info)?,
         "WAV" | "AIFF" | "AIFC" => audio::chunks(r, w, &mut info)?,
-        "MP3" => mp3::filter(r, w, &mut info)?,
+        "EXR" => exr::filter(r,w,&mut info)?,
+        "Flat ODF" | "draw.io" | "TCX" | "XSPF" => xml_docs::filter(r,w,&mut info)?,
+        "OBJ" | "MTL" | "CUE" => exchange::filter(r,w,&mut info)?,
+        "WavPack" | "APE" => lossless::filter(r,w,&mut info)?,
+        "MP2" | "MP3" => mp3::filter(r, w, &mut info)?,
         "Ogg" => ogg::filter(r, w, &mut info)?,
         "Zip" => archive::filter(r, w, &mut info)?,
         "GZIP" => gzip::filter(r, w, &mut info)?,
