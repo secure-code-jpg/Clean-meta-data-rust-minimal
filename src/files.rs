@@ -358,10 +358,15 @@ impl Seek for Checked<'_> {
 }
 
 pub fn preview(item: &Item, stop: &AtomicBool, worker: &Path) -> io::Result<preview::Preview> {
-    preview_with(item,stop,worker,formats::Policy::default())
+    preview_with(item, stop, worker, formats::Policy::default())
 }
 
-pub fn preview_with(item: &Item, stop: &AtomicBool, worker: &Path, policy: formats::Policy) -> io::Result<preview::Preview> {
+pub fn preview_with(
+    item: &Item,
+    stop: &AtomicBool,
+    worker: &Path,
+    policy: formats::Policy,
+) -> io::Result<preview::Preview> {
     check(stop)?;
     let (parent, name) = parts(&item.path)?;
     let dir = directory(parent)?;
@@ -437,10 +442,16 @@ fn destination(item: &Item, dest: &Target, parent: &File) -> io::Result<Pending>
 }
 
 pub fn clean(item: &Item, target: &Target, stop: &AtomicBool, force: bool) -> io::Result<Saved> {
-    clean_with(item,target,stop,force,formats::Policy::default())
+    clean_with(item, target, stop, force, formats::Policy::default())
 }
 
-pub fn clean_with(item: &Item, target: &Target, stop: &AtomicBool, force: bool, policy: formats::Policy) -> io::Result<Saved> {
+pub fn clean_with(
+    item: &Item,
+    target: &Target,
+    stop: &AtomicBool,
+    force: bool,
+    policy: formats::Policy,
+) -> io::Result<Saved> {
     check(stop)?;
     let (parent, name) = parts(&item.path)?;
     let dir = directory(parent)?;
@@ -467,7 +478,12 @@ pub fn clean_with(item: &Item, target: &Target, stop: &AtomicBool, force: bool, 
         return Ok(Saved {
             updated: None,
             removed: None,
-            note: if report.excluded {"Excluded by cleanup options. File left unchanged."} else {"No selected metadata. File left unchanged."}.into(),
+            note: if report.excluded {
+                "Excluded by cleanup options. File left unchanged."
+            } else {
+                "No selected metadata. File left unchanged."
+            }
+            .into(),
         });
     }
     writer.flush()?;
@@ -476,7 +492,7 @@ pub fn clean_with(item: &Item, target: &Target, stop: &AtomicBool, force: bool, 
     let written = Stamp::from(&output.file.metadata()?);
     {
         let mut verify = BufReader::with_capacity(buffer, Checked(&output.file, stop));
-        formats::verify(&mut verify,&report)?;
+        formats::verify(&mut verify, &report)?;
     }
     check(stop)?;
     output.file.sync_all()?;
@@ -492,10 +508,10 @@ pub fn clean_with(item: &Item, target: &Target, stop: &AtomicBool, force: bool, 
         fs::renameat(&output.dir, output.name.as_os_str(), &dir, name)?;
         output.committed = true;
         let updated = Stamp::from(&output.file.metadata()?);
-        let note = if report.blocks==0 {
+        let note = if report.blocks == 0 {
             "Replaced and verified. No selected metadata. Forced rewrites can be dangerous.".into()
         } else {
-            format!("Replaced and verified. Removed {} blocks.",report.blocks)
+            format!("Replaced and verified. Removed {} blocks.", report.blocks)
         };
         Ok(Saved {
             updated: Some(updated),

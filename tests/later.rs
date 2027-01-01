@@ -560,18 +560,20 @@ fn pdf_removes_info_and_xmp_and_keeps_page_text() {
 
 #[test]
 fn pdf_info_and_catalog_metadata_are_independent() {
-    use plain_clean::formats::{self,Category,Policy};
-    for keep_xmp in [true,false] {
-        let mut policy=Policy::default();
-        policy.set(Category::Xmp,!keep_xmp);
-        policy.set(Category::PdfInfo,keep_xmp);
-        let mut out=Cursor::new(Vec::new());
-        let report=formats::clean_with(&mut Cursor::new(pdf_bytes(true,false)),&mut out,policy).unwrap();
-        assert_eq!(report.blocks,1);
-        let bytes=out.into_inner();
-        formats::verify(&mut Cursor::new(&bytes),&report).unwrap();
-        let doc=Document::load_mem(&bytes).unwrap();
-        assert_eq!(doc.trailer.has(b"Info"),!keep_xmp);
-        assert_eq!(doc.catalog().unwrap().has(b"Metadata"),keep_xmp);
+    use plain_clean::formats::{self, Category, Policy};
+    for keep_xmp in [true, false] {
+        let mut policy = Policy::default();
+        policy.set(Category::Xmp, !keep_xmp);
+        policy.set(Category::PdfInfo, keep_xmp);
+        let mut out = Cursor::new(Vec::new());
+        let report =
+            formats::clean_with(&mut Cursor::new(pdf_bytes(true, false)), &mut out, policy)
+                .unwrap();
+        assert_eq!(report.blocks, 1);
+        let bytes = out.into_inner();
+        formats::verify(&mut Cursor::new(&bytes), &report).unwrap();
+        let doc = Document::load_mem(&bytes).unwrap();
+        assert_eq!(doc.trailer.has(b"Info"), !keep_xmp);
+        assert_eq!(doc.catalog().unwrap().has(b"Metadata"), keep_xmp);
     }
 }

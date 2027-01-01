@@ -13,13 +13,13 @@ use std::sync::{
 };
 use std::thread;
 
-#[derive(Clone,Copy,Default,PartialEq,Eq)]
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
 pub struct Options {
     pub policy: Policy,
     pub force: bool,
 }
 
-#[derive(Default,Debug,PartialEq,Eq)]
+#[derive(Default, Debug, PartialEq, Eq)]
 pub struct Summary {
     pub verified: usize,
     pub skipped: usize,
@@ -30,8 +30,13 @@ pub struct Summary {
 
 impl Summary {
     pub fn label(&self) -> String {
-        let mut text=format!("{} verified  ·  {} blocks removed  ·  {} skipped  ·  {} failed", self.verified, self.removed, self.skipped, self.failed);
-        if self.pending>0 { text.push_str(&format!("  ·  {} cancelled",self.pending)); }
+        let mut text = format!(
+            "{} verified  ·  {} blocks removed  ·  {} skipped  ·  {} failed",
+            self.verified, self.removed, self.skipped, self.failed
+        );
+        if self.pending > 0 {
+            text.push_str(&format!("  ·  {} cancelled", self.pending));
+        }
         text
     }
 }
@@ -122,7 +127,7 @@ impl State {
     }
 
     fn process(&self, items: Arc<Vec<Item>>, target: Target, options: Options) -> Reply {
-        let mut summary=Summary::default();
+        let mut summary = Summary::default();
         let mut updated = Vec::new();
         let mut results = Vec::with_capacity(items.len());
         for (index, item) in items.iter().enumerate() {
@@ -131,24 +136,30 @@ impl State {
             }
             match files::clean_with(item, &target, &self.stop, options.force, options.policy) {
                 Ok(saved) => {
-                    if let Some(n)=saved.removed {
-                        summary.verified+=1;
-                        summary.removed+=n;
-                    } else { summary.skipped+=1; }
+                    if let Some(n) = saved.removed {
+                        summary.verified += 1;
+                        summary.removed += n;
+                    } else {
+                        summary.skipped += 1;
+                    }
                     if let Some(stamp) = saved.updated {
                         updated.push((index, stamp));
                     }
-                    results.push(if saved.removed.is_some() { Outcome::Verified(saved.note) } else { Outcome::Skipped(saved.note) });
+                    results.push(if saved.removed.is_some() {
+                        Outcome::Verified(saved.note)
+                    } else {
+                        Outcome::Skipped(saved.note)
+                    });
                 }
                 Err(_) if self.stop.load(Ordering::Relaxed) => break,
                 Err(error) => {
-                    summary.failed+=1;
+                    summary.failed += 1;
                     results.push(Outcome::Failed(plain_clean::plain(&error.to_string())));
                 }
             }
             self.count.store(index + 1, Ordering::Relaxed);
         }
-        summary.pending=items.len()-results.len();
+        summary.pending = items.len() - results.len();
         Reply::Finished(results, updated, summary)
     }
 }
@@ -238,23 +249,46 @@ mod tests {
     use super::*;
     #[test]
     fn batch_summary_distinguishes_verified_skipped_failed_and_cancelled() {
-        let root=std::env::temp_dir().join(format!("plain-clean-summary-{}",std::process::id()));
+        let root = std::env::temp_dir().join(format!("plain-clean-summary-{}", std::process::id()));
         std::fs::create_dir(&root).unwrap();
-        let paths: Vec<_>=["a.pgm","b.pgm","c.pgm"].map(|s|root.join(s)).into();
-        for (path,bytes) in paths.iter().zip([&b"P5\n#cam\n1 1\n255\nX"[..], b"P5\n1 1\n255\nX",b"P5\n1 1\n255\nX"]) {
-            std::fs::write(path,bytes).unwrap();
+        let paths: Vec<_> = ["a.pgm", "b.pgm", "c.pgm"].map(|s| root.join(s)).into();
+        for (path, bytes) in paths.iter().zip([
+            &b"P5\n#cam\n1 1\n255\nX"[..],
+            b"P5\n1 1\n255\nX",
+            b"P5\n1 1\n255\nX",
+        ]) {
+            std::fs::write(path, bytes).unwrap();
         }
-        let state=State::default();
-        let Reply::Opened(items,0)=state.discover(paths.clone(),false).unwrap() else {panic!()};
+        let state = State::default();
+        let Reply::Opened(items, 0) = state.discover(paths.clone(), false).unwrap() else {
+            panic!()
+        };
         std::fs::remove_file(&paths[2]).unwrap();
-        let items=Arc::new(items);
-        let Reply::Finished(_,changed,summary)=state.process(items.clone(),Target::Replace,Options::default()) else {panic!()};
-        assert_eq!(changed.len(),1);
-        assert_eq!(summary,Summary{verified:1,skipped:1,failed:1,removed:1,pending:0});
-        state.stop.store(true,Ordering::Relaxed);
-        let Reply::Finished(_,_,summary)=state.process(items,Target::Replace,Options::default()) else {panic!()};
-        assert_eq!(summary.pending,3);
-        assert_eq!(summary.verified,0);
+        let items = Arc::new(items);
+        let Reply::Finished(_, changed, summary) =
+            state.process(items.clone(), Target::Replace, Options::default())
+        else {
+            panic!()
+        };
+        assert_eq!(changed.len(), 1);
+        assert_eq!(
+            summary,
+            Summary {
+                verified: 1,
+                skipped: 1,
+                failed: 1,
+                removed: 1,
+                pending: 0
+            }
+        );
+        state.stop.store(true, Ordering::Relaxed);
+        let Reply::Finished(_, _, summary) =
+            state.process(items, Target::Replace, Options::default())
+        else {
+            panic!()
+        };
+        assert_eq!(summary.pending, 3);
+        assert_eq!(summary.verified, 0);
         std::fs::remove_dir_all(root).unwrap();
     }
 }

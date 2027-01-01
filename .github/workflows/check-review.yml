@@ -73,7 +73,6 @@ jobs:
             rm original.png cleaned.png
           done
       - name: Check Writer templates and text
-        if: success() || failure()
         run: |
           echo 'Check this paragraph' > sample.txt
           for ext in ott docx odt; do
@@ -82,7 +81,6 @@ jobs:
             libreoffice --headless --cat "clean-sample.$ext" | grep -F 'Check this paragraph'
           done
       - name: Compare decoded video
-        if: success() || failure()
         run: |
           for ext in mp4 mkv; do
             ffmpeg -v error -f lavfi -i 'testsrc2=size=128x96:rate=10' -t 1 -metadata title=TestOnlyCreator -c:v libx264 "movie.$ext"

@@ -273,8 +273,12 @@ pub(super) fn filter(
         require(data.len() as u64 == size, "Invalid Office type data.")?;
         ooxml(&data, part, base)?
     };
-    if !info.policy.enabled(Category::OfficeCore) && (odf || (!info.policy.enabled(Category::OfficeApp) && !info.policy.enabled(Category::OfficeCustom))) {
-        info.excluded=true;
+    if !info.policy.enabled(Category::OfficeCore)
+        && (odf
+            || (!info.policy.enabled(Category::OfficeApp)
+                && !info.policy.enabled(Category::OfficeCustom)))
+    {
+        info.excluded = true;
         drop(archive);
         r.seek(SeekFrom::End(0))?;
         return Ok(());
@@ -291,7 +295,7 @@ pub(super) fn filter(
         let mut bytes = Vec::with_capacity(size as usize);
         (&mut entry).take(size + 1).read_to_end(&mut bytes)?;
         require(bytes.len() as u64 == size, "Incomplete Office properties.")?;
-        let changed = selected(&name,info.policy) && replacement.is_some_and(|v| v != bytes);
+        let changed = selected(&name, info.policy) && replacement.is_some_and(|v| v != bytes);
         if changed {
             info.block(&name, bytes.len());
         }
@@ -309,7 +313,7 @@ pub(super) fn filter(
                 continue;
             }
             writer.start_file(&*name, options).map_err(|_| bad())?;
-            if let Some(data) = property(&name, odf).filter(|_| selected(&name,info.policy)) {
+            if let Some(data) = property(&name, odf).filter(|_| selected(&name, info.policy)) {
                 writer.write_all(data)?;
             } else {
                 let n = entry.size();

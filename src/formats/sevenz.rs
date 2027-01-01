@@ -99,7 +99,8 @@ fn decode_encoded(
     require(streams.end + 1 == next.len(), "Truncated 7z header.")?;
     require(streams.simple, "Unsupported 7z header encoding.")?;
     require(
-        streams.pack_size <= MAX_HEADER as u64 && streams.pack_pos.checked_add(streams.pack_size) == Some(packed_len),
+        streams.pack_size <= MAX_HEADER as u64
+            && streams.pack_pos.checked_add(streams.pack_size) == Some(packed_len),
         "Unsupported 7z layout.",
     )?;
     let mut packed = vec![0u8; streams.pack_size as usize];
@@ -108,6 +109,37 @@ fn decode_encoded(
     }
     let plain = decompress(&streams.coder, &streams.props, streams.unpack, &packed)?;
     Ok((plain, streams.pack_pos))
+}
+
+// The LZMA2 API has no dictionary limit parameter. Check every chunk's
+// declared expansion before decoding into a fixed-size output slice.
+fn check_lzma2(mut data:&[u8], mut remaining:usize) -> io::Result<()> {
+    for i in 0..=4096 {
+        let control=byte(&mut data)?;
+        if control==0 {
+            return require(remaining==0 && data.is_empty(),"Invalid LZMA2 header length.");
+        }
+        if i==0 {
+            require(control==1 || control>=0xe0,"Missing LZMA2 dictionary reset.")?;
+        }
+        let low = u16::from_be_bytes(take(&mut data)?) as usize + 1;
+        let (packed,expanded)=match control {
+            1|2 => (low,low),
+            0x80..=0xff => {
+                let packed=u16::from_be_bytes(take(&mut data)?) as usize+1;
+                if control>=0xc0 {
+                    let prop=byte(&mut data)?;
+                    require(prop<225 && prop%9+(prop/9)%5<=4,"Unsupported LZMA2 properties.")?;
+                }
+                (packed,low+((control as usize & 31)<<16))
+            }
+            _=>return Err(invalid("Unknown LZMA2 control.")),
+        };
+        require(expanded<=remaining && packed<=data.len(),"Invalid LZMA2 chunk size.")?;
+        remaining-=expanded;
+        data=&data[packed..];
+    }
+    Err(invalid("Too many LZMA2 header chunks."))
 }
 
 fn decompress(coder: &[u8], props: &[u8], unpack: u64, packed: &[u8]) -> io::Result<Vec<u8>> {
@@ -122,14 +154,18 @@ fn decompress(coder: &[u8], props: &[u8], unpack: u64, packed: &[u8]) -> io::Res
             out.extend_from_slice(packed);
         }
         [0x04, 0x01, 0x08] => {
-            DeflateDecoder::new(packed).take(unpack + 1)
+            DeflateDecoder::new(packed)
+                .take(unpack + 1)
                 .read_to_end(&mut out)
                 .map_err(|_| invalid("Unsupported 7z header encoding."))?;
         }
         [0x03, 0x01, 0x01] => {
             require(props.len() == 5, "Unsupported 7z LZMA properties.")?;
             let dictionary = u32::from_le_bytes(props[1..5].try_into().unwrap());
-            require(dictionary as usize <= MAX_HEADER, "7z dictionary is too large.")?;
+            require(
+                dictionary as usize <= MAX_HEADER,
+                "7z dictionary is too large.",
+            )?;
             let mut input = Vec::with_capacity(13);
             input.extend_from_slice(props);
             input.extend_from_slice(&unpack.to_le_bytes());
@@ -145,9 +181,13 @@ fn decompress(coder: &[u8], props: &[u8], unpack: u64, packed: &[u8]) -> io::Res
             require(sink.is_empty(), "Truncated 7z LZMA header.")?;
         }
         [0x21] => {
-            // The LZMA2 decoder has no memory-limit option. Refuse encoded
-            // headers that would need it. LZMA2 file payloads are copied.
-            return Err(invalid("LZMA2-encoded 7z headers are unsupported."));
+            require(matches!(props, [0..=40]), "Invalid 7z LZMA2 properties.")?;
+            check_lzma2(packed,unpack as usize)?;
+            out.resize(unpack as usize,0);
+            let mut sink=&mut out[..];
+            lzma_rs::lzma2_decompress(&mut io::Cursor::new(packed), &mut sink)
+                .map_err(|_| invalid("Unsupported 7z header encoding."))?;
+            require(sink.is_empty(), "Truncated 7z LZMA2 header.")?;
         }
         _ => return Err(invalid("Unsupported 7z header encoding.")),
     }
@@ -414,7 +454,10 @@ fn parse_folder(data: &[u8], i: &mut usize) -> io::Result<(u64, Option<Coder>)> 
         } else {
             Vec::new()
         };
-        require((1..=64).contains(&nin) && (1..=64).contains(&nout), "Unsupported 7z coder streams.")?;
+        require(
+            (1..=64).contains(&nin) && (1..=64).contains(&nout),
+            "Unsupported 7z coder streams.",
+        )?;
         ins += nin;
         outs += nout;
         if n == 0 && coders == 1 && nin == 1 && nout == 1 {

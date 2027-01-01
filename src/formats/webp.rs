@@ -12,8 +12,8 @@ pub(super) fn filter(
         .checked_sub(4)
         .ok_or_else(|| invalid("Bad WebP size."))?;
     let mut output_size = u64::from(size);
-    let mut flags=None;
-    let mut kept=0u8;
+    let mut flags = None;
+    let mut kept = 0u8;
     let mut image = false;
     let mut animated = false;
     let mut saw_anim = false;
@@ -35,13 +35,13 @@ pub(super) fn filter(
             &key,
             b"VP8X" | b"VP8 " | b"VP8L" | b"ALPH" | b"ANIM" | b"ANMF"
         );
-        let (group,bit)=match &key {
-            b"EXIF" => (Category::Exif,0x08),
-            b"ICCP" => (Category::Color,0x20),
-            b"XMP " => (Category::Xmp,0x04),
-            _ => (Category::ImageExtras,0),
+        let (group, bit) = match &key {
+            b"EXIF" => (Category::Exif, 0x08),
+            b"ICCP" => (Category::Color, 0x20),
+            b"XMP " => (Category::Xmp, 0x04),
+            _ => (Category::ImageExtras, 0),
         };
-        let keep=keep || !info.policy.enabled(group);
+        let keep = keep || !info.policy.enabled(group);
         if keep {
             kept |= bit;
             w.write_all(&key)?;
@@ -53,7 +53,7 @@ pub(super) fn filter(
                 let mut ext = take::<10>(r)?;
                 animated = ext[0] & 2 != 0;
                 ext[0] &= !0x2c; // Rebuild ICC, EXIF and XMP bits from retained chunks.
-                flags=Some(ext[0]);
+                flags = Some(ext[0]);
                 w.write_all(&ext)?;
             }
             b"VP8 " | b"VP8L" | b"ALPH" => {
@@ -74,14 +74,22 @@ pub(super) fn filter(
                 image = true;
                 pump(r, n as usize, |buf| w.write_all(buf))?;
             }
-            _ if keep => pump(r,n as usize, |buf| w.write_all(buf))?,
+            _ if keep => pump(r, n as usize, |buf| w.write_all(buf))?,
             _ => {
-                let data = sample(r, n as usize, info.capturing() || (&key==b"EXIF" && info.policy.enabled(Category::KeepOrientation)))?;
+                let data = sample(
+                    r,
+                    n as usize,
+                    info.capturing()
+                        || (&key == b"EXIF" && info.policy.enabled(Category::KeepOrientation)),
+                )?;
                 output_size -= u64::from(span);
                 match &key {
                     b"EXIF" => {
-                        if let Some(clean) = orientation::filter(&data,n as usize,info)? {
-                            require(flags.is_some(), "WebP orientation needs an extended header.")?;
+                        if let Some(clean) = orientation::filter(&data, n as usize, info)? {
+                            require(
+                                flags.is_some(),
+                                "WebP orientation needs an extended header.",
+                            )?;
                             kept |= 0x08;
                             w.write_all(&key)?;
                             w.write_all(&(clean.len() as u32).to_le_bytes())?;

@@ -95,32 +95,36 @@ pub(super) fn filter(
     }
     info.format = "PDF";
     if info.policy.enabled(Category::PdfInfo) {
-    if let Ok(obj) = doc.trailer.get(b"Info") {
-        if info.preview {
-            if info.capturing() {preview_info(&doc, obj, info);}
-        } else {
-            if let Ok(id) = obj.as_reference() {
-                doc.delete_object(id);
+        if let Ok(obj) = doc.trailer.get(b"Info") {
+            if info.preview {
+                if info.capturing() {
+                    preview_info(&doc, obj, info);
+                }
+            } else {
+                if let Ok(id) = obj.as_reference() {
+                    doc.delete_object(id);
+                }
+                doc.trailer.remove(b"Info");
             }
-            doc.trailer.remove(b"Info");
+            info.block("PDF info", 1);
         }
-        info.block("PDF info", 1);
-    }
     }
     if info.policy.enabled(Category::Xmp) {
-    if let Ok(obj) = doc.catalog().and_then(|catalog| catalog.get(b"Metadata")) {
-        if info.preview {
-            if info.capturing() {preview_xmp(&doc, obj, info);}
-        } else {
-            if let Ok(id) = obj.as_reference() {
-                doc.delete_object(id);
+        if let Ok(obj) = doc.catalog().and_then(|catalog| catalog.get(b"Metadata")) {
+            if info.preview {
+                if info.capturing() {
+                    preview_xmp(&doc, obj, info);
+                }
+            } else {
+                if let Ok(id) = obj.as_reference() {
+                    doc.delete_object(id);
+                }
+                doc.catalog_mut()
+                    .map_err(|_| invalid("Invalid PDF catalog."))?
+                    .remove(b"Metadata");
             }
-            doc.catalog_mut()
-                .map_err(|_| invalid("Invalid PDF catalog."))?
-                .remove(b"Metadata");
+            info.block("PDF metadata", 1);
         }
-        info.block("PDF metadata", 1);
-    }
     }
     if info.preview {
         return Ok(());

@@ -95,9 +95,13 @@ fn restrict(input: &File, output: &File) -> io::Result<()> {
 }
 
 pub fn worker() -> io::Result<()> {
-    let policy=match std::env::args_os().nth(2) {
+    let policy = match std::env::args_os().nth(2) {
         None => formats::Policy::default(),
-        Some(arg) => formats::Policy::from_bits(arg.to_str().and_then(|s| s.parse().ok()).ok_or_else(invalid)?)?,
+        Some(arg) => formats::Policy::from_bits(
+            arg.to_str()
+                .and_then(|s| s.parse().ok())
+                .ok_or_else(invalid)?,
+        )?,
     };
     let input = File::from(io::stdin().as_fd().try_clone_to_owned()?);
     let mut output = File::from(io::stdout().as_fd().try_clone_to_owned()?);
@@ -113,7 +117,11 @@ pub fn worker() -> io::Result<()> {
         Err(error) => return writeln!(output, "!{}", plain(&error.to_string())),
     };
     if report.excluded {
-        return writeln!(output, "{}\n0\nfalse\nCleanup options\nExcluded from this batch.", report.format);
+        return writeln!(
+            output,
+            "{}\n0\nfalse\nCleanup options\nExcluded from this batch.",
+            report.format
+        );
     }
     // Each field is a single line. Buffer the short reply into one write.
     let mut data = Vec::new();
@@ -200,7 +208,12 @@ fn receive(mut stream: UnixStream, child: &mut Child, stop: &AtomicBool) -> io::
     }
 }
 
-pub(crate) fn read(program: &Path, file: &File, stop: &AtomicBool, policy: formats::Policy) -> io::Result<Preview> {
+pub(crate) fn read(
+    program: &Path,
+    file: &File,
+    stop: &AtomicBool,
+    policy: formats::Policy,
+) -> io::Result<Preview> {
     let (rx, tx) = UnixStream::pair()?;
     rx.set_read_timeout(Some(Duration::from_millis(250)))?;
     let mut child = Command::new(program)

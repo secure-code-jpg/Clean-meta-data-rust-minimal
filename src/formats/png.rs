@@ -103,20 +103,22 @@ pub(super) fn filter(
         )?;
         // For PNG text, the keyword identifies standard XMP packets.
         const XMP: &[u8] = b"XML:com.adobe.xmp\0";
-        let mut prefix=[0; XMP.len()];
+        let mut prefix = [0; XMP.len()];
         let text = matches!(&key, b"tEXt" | b"iTXt" | b"zTXt");
-        let pre = if text && n>=XMP.len() {
+        let pre = if text && n >= XMP.len() {
             r.read_exact(&mut prefix)?;
             &prefix[..]
-        } else { &[][..] };
-        let group=match &key {
+        } else {
+            &[][..]
+        };
+        let group = match &key {
             b"eXIf" => Category::Exif,
             b"iCCP" => Category::Color,
-            _ if pre==XMP => Category::Xmp,
+            _ if pre == XMP => Category::Xmp,
             _ if text => Category::Text,
             _ => Category::ImageExtras,
         };
-        let keep=keep || !info.policy.enabled(group);
+        let keep = keep || !info.policy.enabled(group);
         if keep {
             w.write_all(&len)?;
             w.write_all(&key)?;
@@ -125,14 +127,19 @@ pub(super) fn filter(
         let mut hasher = crc32fast::Hasher::new();
         hasher.update(&key);
         hasher.update(pre);
-        let cap = if !keep && (info.capturing() || (&key==b"eXIf" && info.policy.enabled(Category::KeepOrientation))) {
+        let cap = if !keep
+            && (info.capturing()
+                || (&key == b"eXIf" && info.policy.enabled(Category::KeepOrientation)))
+        {
             n.min(SAMPLE)
         } else {
             0
         };
         let mut data = Vec::with_capacity(cap);
-        if cap>0 {data.extend_from_slice(pre);}
-        pump(r, n-pre.len(), |buf| {
+        if cap > 0 {
+            data.extend_from_slice(pre);
+        }
+        pump(r, n - pre.len(), |buf| {
             hasher.update(buf);
             if keep {
                 w.write_all(buf)?;
@@ -149,7 +156,7 @@ pub(super) fn filter(
         if keep {
             w.write_all(&crc)?;
         } else if &key == b"eXIf" {
-            if let Some(clean) = orientation::filter(&data,n,info)? {
+            if let Some(clean) = orientation::filter(&data, n, info)? {
                 let mut hash = crc32fast::Hasher::new();
                 hash.update(&key);
                 hash.update(&clean);

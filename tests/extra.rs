@@ -238,6 +238,9 @@ diff --\x20git a/file.txt b/file.txt
 --- not a header
 +new
 ";
+    let standard = String::from_utf8_lossy(patch).replace("diff -- git ", "diff --git ");
+    let (_, real) = stable(standard.as_bytes());
+    assert_eq!(inspect(&mut Cursor::new(real)).unwrap().format, "Patch");
     let (report, clean) = stable(patch);
     assert_eq!(report.format, "Patch");
     let text = String::from_utf8(clean).unwrap();

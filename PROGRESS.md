@@ -1,5 +1,12 @@
 # plain-clean progress
 
+## Cleanup controls and verification
+
+- Added session-only category controls for common image formats, TIFF-based photos, PDFs, Office and OpenDocument, with a separate switch for the remaining formats.
+- Preserved valid primary EXIF rotation and mirroring by default in JPEG, PNG and WebP. Added both byte orders, invalid tags, opt-out and repeat-pass checks.
+- Added a verification pass before committing each output, with no preview text collection. Batch results distinguish verified writes, removed blocks, skips, failures and cancellation.
+- Integrated the additional format filters and the optional forced rewrite. Aggregate archive property budgets now cover KMZ, 3MF and iWork. Bounded encoded 7z headers and checked LZMA2 expansion before decoding. ICO and CUR previews now discard filtered pixels and cap the aggregate image size.
+
 ## Format review
 
 - Added OpenDocument templates (OTT, OTS, OTP, OTG), Office templates (DOTX, XLTX, POTX) and PowerPoint slide shows (PPSX). Recognition uses package declarations. M4B audiobooks have their own label.

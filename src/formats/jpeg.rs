@@ -41,8 +41,8 @@ fn app(marker: u8, data: &[u8], w: &mut impl Write, info: &mut Report) -> io::Re
         _ => Category::ImageExtras,
     };
     if !info.policy.enabled(group) {
-        w.write_all(&[0xff,marker])?;
-        w.write_all(&((data.len()+2) as u16).to_be_bytes())?;
+        w.write_all(&[0xff, marker])?;
+        w.write_all(&((data.len() + 2) as u16).to_be_bytes())?;
         return w.write_all(data);
     }
     if marker == 0xe0 && data.starts_with(b"JFIF\0") {
@@ -63,7 +63,7 @@ fn app(marker: u8, data: &[u8], w: &mut impl Write, info: &mut Report) -> io::Re
         }
         w.write_all(&standard)?;
     } else if marker == 0xe1 && data.starts_with(b"Exif\0\0") {
-        if let Some(clean) = orientation::filter(data,data.len(),info)? {
+        if let Some(clean) = orientation::filter(data, data.len(), info)? {
             w.write_all(b"\xff\xe1\0\x22Exif\0\0")?;
             w.write_all(&clean)?;
         }

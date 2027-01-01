@@ -28,9 +28,29 @@ Select one or more supported files, right-click and choose **Open With → plain
 2. Select a row. **Current metadata** shows the source size, removable blocks and readable fields. Binary or compressed fields may show only their type and size. For some formats, **What stays** explains which details can remain after cleaning, such as GPS tracks or document revisions. **Remove selected** drops a row from the list without deleting the file.
 3. **Save clean copies** opens another portal. Pick a fresh filename for one file or an output folder for a batch. Batch copies preserve relative subfolders and add `-clean`, then a number if needed. Existing files are never overwritten in this mode.
 4. Alternatively, **Replace originals** asks for confirmation and affects every listed file. Keep backups. A read-only grant, a hard link or a portal that cannot rename a temporary sibling can prevent replacement. Use copies in that case.
-5. **Clean even if no known metadata is found** is off by default. Turn it on only if you still want a copy or a replacement when the cleaner finds nothing to remove. This can be dangerous. The file is rewritten anyway, so times, permissions or bytes that are not known metadata may change.
+5. Check the batch summary for verified outputs, removed blocks, skipped files, failures and any cancelled work. Select a row for details. The sidebar shows the source after saving a copy and reloads the selected original after replacement.
 
-Cancel stops pending work. Completed files stay saved. Select a failed row for details. The sidebar keeps showing the source after saving a copy. An in-place edit reloads the selected original.
+Cancel stops pending work. Completed files stay saved.
+
+## Cleanup options
+
+Open **Options** to choose which tags to remove. **Apply** refreshes the preview and applies the selection to the whole list. **Defaults** selects all removal categories and keeps orientation. Settings last for this session. Unchecked fields may contain private information.
+
+| Files | Controls |
+| --- | --- |
+| JPEG, PNG, WebP and PNG inside ICO/CUR | EXIF and GPS, XMP and IPTC, ICC color profiles, JPEG comments and PNG text, other image tags |
+| TIFF, DNG and TIFF-based camera RAW | Identifying tags and GPS, or XMP and IPTC |
+| PDF | Document information and catalog XMP independently |
+| Modern Office and OpenDocument | Core properties including OpenDocument metadata, Office application properties and custom properties |
+| Remaining formats | One switch applies the standard cleaner to these files or skips them entirely |
+
+Tags are selected as groups. For example, keeping EXIF can also retain camera serial numbers and GPS. A format-specific control applies only to the families listed above. Rewriting an Office package can also reset ZIP timestamps and comments.
+
+**Keep EXIF rotation and mirroring** is on by default. For JPEG, PNG and WebP, plain-clean keeps a minimal tag if the image needs a non-default orientation. It does not rotate or re-encode pixels. TIFF retains the existing orientation field. Color may change if an ICC profile is removed.
+
+**Rewrite files with no selected metadata** is off by default. Enable it only if you need a copy or replacement even when no selected tags are present. Rewriting can change bytes, permissions or timestamps. Excluded formats are always skipped.
+
+Every saved file is checked before the application reports success or replaces an original. A second pass checks the detected format, retained orientation values and absence of selected blocks. It adds read and parsing work. It cannot guarantee that an image renders identically, a document opens in all readers or every identifying detail was found.
 
 ## Coverage
 
@@ -38,7 +58,7 @@ The table lists what each cleaner removes and what it preserves. Some entries ar
 
 | Input | Removed | Preserved or declined |
 | --- | --- | --- |
-| JPEG, including progressive | EXIF and GPS, XMP, IPTC, ICC, comments, embedded thumbnails and other application data | Preserves coded scans and color transform. Rejects MPF and trailing data. |
+| JPEG, including progressive | EXIF and GPS, XMP, IPTC, ICC, comments, embedded thumbnails and other application data | Preserves coded scans, color transform and orientation by default. Rejects MPF and trailing data. |
 | PNG | Text, XMP, EXIF, ICC, physical dimensions, time and unrecognized ancillary chunks | Checks CRCs. Preserves image, palette, transparency, standard rendering and animation chunks. |
 | Still and animated WebP | EXIF, XMP, ICC and private chunks | Rewrites RIFF length and feature flags. Keeps animation frames. A still image marked as animated is rejected. |
 | GIF | Comments and application extensions other than recognized loop controls | Keeps frames, delays, looping and rendered text. |
@@ -121,19 +141,19 @@ The table lists what each cleaner removes and what it preserves. Some entries ar
 | DOC, XLS, PPT | Summary property streams and directory timestamps | The document stream is copied. Property streams keep their length. Other compound files are declined. |
 | Outlook `.msg` | Sender, creator, transport and client property streams, plus matching fixed properties and directory times | Subject and body streams stay. Lengths stay. |
 | Pages, Numbers, Keynote | Author, creator, comment and copyright strings in property lists | Title stays. Protobuf `.iwa` members and a nested `Index.zip` are not opened. |
-| 7z | File creation, access and modification times, and the archive comment | Packed file bytes stay. An encoded header is rewritten uncompressed. |
+| 7z | File creation, access and modification times, and the archive comment | Packed file bytes stay. Supported encoded headers (Copy, Deflate, LZMA or LZMA2) are rewritten uncompressed. LZMA2 chunks are checked against the declared expansion budget. |
 | WMA, WMV, ASF | The file creation date, content description and extended attribute values | Packets and play duration stay. |
 | DjVu | Author, creator, producer, dates, contributor and email in plain `ANTa` and `TXTa` chunks | Page chunks stay. BZZ-compressed `ANTz` and `TXTz` annotations are kept. |
 | SHA256 | `#` comment lines | Hash lines are copied unchanged. |
 | Patch | Format-patch sender, From, Date, Author, Message-ID, MIME, `Content-*` and `X-*` headers, plus file-header timestamps | Keeps the subject, commit message and diff body. |
 | Shell | Full-line author, copyright, maintainer, generated, `$Id`, `$Header` and “written by” comments | Keeps the shebang and the script. |
-| TXT | None | Printable text is copied. Folder scans accept `.txt` only. |
+| TXT | None | Printable text is skipped unless forced. Folder scans accept `.txt` only. |
 | Open Board `.obf` | Non-empty `author_name`, `author_url`, `author_email` and `email` strings | Keeps the board name, buttons and labels. |
 | Flatpak, KDBX, RAR, 3GP, M4V | None. These files are recognized and declined | Rewriting a bundle, a KeePass database or a RAR archive would break its checksums. 3GP and M4V are refused rather than cleaned as MP4. A RAR-based `.cbr` is declined; a ZIP-based `.cbr` is cleaned as CBZ. |
 
 **Office cleaning is limited to document properties.** Comments, tracked changes, author names in revisions, previews, hidden cells, macros outside recognized locations and embedded media can still expose information. Use copies and open the results before sharing. Signed, encrypted and macro-enabled documents are outside the supported subset.
 
-No image or audio re-encoding. Stripping EXIF orientation and ICC profiles can change display rotation or color. **This tool targets embedded tags.** Filenames, visible content, audio, filesystem history, backups and hidden data in the media itself may still identify someone. Other formats are skipped. See [security and limits](SECURITY.md).
+No image or audio re-encoding. **This tool targets embedded tags.** Filenames, visible content, audio, filesystem history, backups and hidden data in the media itself may still identify someone. Other formats are skipped. See [security and limits](SECURITY.md).
 
 ## Implementation
 

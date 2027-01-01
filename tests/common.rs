@@ -534,14 +534,27 @@ fn rar_phone_video_are_refused_and_mp4_still_cleans() {
 
 #[test]
 fn sevenz_rejects_overflow_and_header_size_mismatches() {
-    let mut bad=vec![1,5,1,0x12,0xff];
+    let mut bad = vec![1, 5, 1, 0x12, 0xff];
     bad.extend_from_slice(&u64::MAX.to_le_bytes());
-    assert!(filtered(&sevenz(b"",b"",&bad)).is_err());
-    let mut encoder=DeflateEncoder::new(Vec::new(),Compression::default());
+    assert!(filtered(&sevenz(b"", b"", &bad)).is_err());
+    let mut encoder = DeflateEncoder::new(Vec::new(), Compression::default());
     encoder.write_all(&raw_files()).unwrap();
-    let packed=encoder.finish().unwrap();
-    let head=encoded_header(0,packed.len() as u64,&[4,1,8],b"",1);
-    assert!(filtered(&sevenz(b"",&packed,&head)).is_err());
-    let head=encoded_header(0,1,&[3,1,1],&[0x5d,0xff,0xff,0xff,0xff],16);
-    assert!(filtered(&sevenz(b"",b"A",&head)).is_err());
+    let packed = encoder.finish().unwrap();
+    let head = encoded_header(0, packed.len() as u64, &[4, 1, 8], b"", 1);
+    assert!(filtered(&sevenz(b"", &packed, &head)).is_err());
+    let head = encoded_header(0, 1, &[3, 1, 1], &[0x5d, 0xff, 0xff, 0xff, 0xff], 16);
+    assert!(filtered(&sevenz(b"", b"A", &head)).is_err());
+}
+
+#[test]
+fn sevenz_lzma2_headers_must_fit_their_declared_output() {
+    let raw=raw_files();
+    let mut packed=vec![1,0,(raw.len()-1) as u8];
+    packed.extend_from_slice(&raw);
+    packed.push(0);
+    let wrap=|size|sevenz(b"", &packed, &encoded_header(0,packed.len() as u64,&[0x21],&[16],size));
+    let (report,_)=stable(&wrap(raw.len() as u64));
+    assert_eq!(report.blocks,1);
+    assert!(filtered(&wrap(1)).is_err());
+    assert!(filtered(&wrap(raw.len() as u64+1)).is_err());
 }

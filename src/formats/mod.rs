@@ -75,7 +75,10 @@ impl Report {
             truncated: false,
             preview,
             parsed_exif: false,
-            policy, verifying, orientations: Vec::new(), excluded: false,
+            policy,
+            verifying,
+            orientations: Vec::new(),
+            excluded: false,
         }
     }
 
@@ -342,11 +345,21 @@ pub fn process<R: BufRead + Seek, W: Write + Seek>(
     run(r, w, preview, Policy::default(), false)
 }
 
-pub fn clean_with(r: &mut (impl BufRead + Seek), w: &mut (impl Write + Seek), policy: Policy) -> io::Result<Report> {
-    run(r,w,false,policy,false)
+pub fn clean_with(
+    r: &mut (impl BufRead + Seek),
+    w: &mut (impl Write + Seek),
+    policy: Policy,
+) -> io::Result<Report> {
+    run(r, w, false, policy, false)
 }
 
-fn run(r: &mut (impl BufRead + Seek), w: &mut (impl Write + Seek), preview: bool, policy: Policy, verifying: bool) -> io::Result<Report> {
+fn run(
+    r: &mut (impl BufRead + Seek),
+    w: &mut (impl Write + Seek),
+    preview: bool,
+    policy: Policy,
+    verifying: bool,
+) -> io::Result<Report> {
     let format = sniff(r)?.ok_or_else(|| invalid("Unsupported format."))?;
     r.rewind()?;
     let mut info = Report::new(format, preview, policy, verifying);
@@ -445,21 +458,30 @@ pub fn inspect(r: &mut (impl BufRead + Seek)) -> io::Result<Report> {
 }
 
 pub fn inspect_with(r: &mut (impl BufRead + Seek), policy: Policy) -> io::Result<Report> {
-    scan(r,policy,false)
+    scan(r, policy, false)
 }
 
 /// Reparse the actual bytes on the output descriptor before committing them.
 /// This checks the cleaner's rules, not pixel or document equivalence.
 pub fn verify(r: &mut (impl BufRead + Seek), expected: &Report) -> io::Result<()> {
-    let found = scan(r,expected.policy,true)?;
+    let found = scan(r, expected.policy, true)?;
     let family = |format: &'static str| match format {
         // Camera make tags used to detect these TIFF variants may have been erased.
         "NEF" | "ARW" | "PEF" | "SRW" => "TIFF",
         _ => format,
     };
-    require(!found.excluded && family(expected.format) == family(found.format)
-        && found.orientations == expected.orientations && found.blocks == 0,
-        "Verification failed. Output format, orientation or selected metadata changed unexpectedly.")
+    require(
+        !found.excluded && family(expected.format) == family(found.format),
+        "Verification failed. The output format changed.",
+    )?;
+    require(
+        found.orientations == expected.orientations,
+        "Verification failed. The retained orientation changed.",
+    )?;
+    require(
+        found.blocks == 0,
+        "Verification failed. Selected metadata remains.",
+    )
 }
 
 fn scan(r: &mut (impl BufRead + Seek), policy: Policy, verifying: bool) -> io::Result<Report> {

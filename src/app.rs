@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 use crate::commands::{Command, Job, Options, Outcome, Reply};
-use plain_clean::formats::{Category, Policy};
 use eframe::egui::{self, Color32, Frame, RichText, Stroke, Ui};
+use plain_clean::formats::{Category, Policy};
 use plain_clean::{files::Item, preview::Preview};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -22,7 +22,9 @@ fn retained(format: &str) -> Option<&'static str> {
         | "ODG" | "ODF" | "ODC" | "ODI" | "ODM" | "OTT" | "OTS" | "OTP" | "OTG" | "DOC" | "XLS"
         | "PPT" => "Comments, revision authors, hidden content and embedded files may remain.",
         "KMZ" | "KML" => "Map locations and coordinates remain.",
-        "Pages" | "Numbers" | "Keynote" => "Document content, nested archives and iWork protobuf records remain.",
+        "Pages" | "Numbers" | "Keynote" => {
+            "Document content, nested archives and iWork protobuf records remain."
+        }
         "MSG" => "Message body, subject, attachments and other addresses may remain.",
         "7z" | "ZIP" | "JAR" | "CBZ" | "TAR" | "CPIO" | "AR" | "DEB" => {
             "Entry names and the metadata inside each file remain."
@@ -71,6 +73,38 @@ fn logo(ui: &mut Ui, size: f32) {
     ));
     ui.painter()
         .circle_filled(p(0.63, 0.36), size * 0.061, TEAL);
+}
+
+fn option_controls(ui: &mut Ui, draft: &mut Options) {
+    use Category::*;
+    let mut check = |ui: &mut Ui, group, title: &str| {
+        let mut enabled = draft.policy.enabled(group);
+        if ui.checkbox(&mut enabled, title).changed() {
+            draft.policy.set(group, enabled);
+        }
+    };
+    ui.label(caption("JPEG, PNG, WebP and PNG inside icons"));
+    check(ui, Exif, "EXIF and GPS, including identifying TIFF and RAW tags");
+    check(ui, Xmp, "XMP and IPTC, including TIFF, RAW and PDF XMP");
+    check(ui, Color, "ICC color profiles");
+    check(ui, Text, "JPEG comments and PNG text");
+    check(ui, ImageExtras, "Other image tags, including thumbnails and density");
+    ui.separator();
+    ui.label(caption("Document properties"));
+    check(ui, PdfInfo, "PDF document information");
+    check(ui, OfficeCore, "Office core and OpenDocument properties");
+    check(ui, OfficeApp, "Office application properties");
+    check(ui, OfficeCustom, "Office custom properties");
+    ui.separator();
+    check(ui, Other, "Standard cleanup for all other formats");
+    ui.small("Includes audio, video, archives, HEIC, AVIF, legacy Office and formats without individual controls.");
+    ui.separator();
+    ui.label(caption("Output"));
+    check(ui, KeepOrientation, "Keep EXIF rotation and mirroring in JPEG, PNG and WebP");
+    ui.checkbox(&mut draft.force, "Rewrite files with no selected metadata");
+    if draft.force {
+        ui.colored_label(WARN, "Bytes, permissions and times can change even when no tags are removed.");
+    }
 }
 
 pub struct App {
@@ -191,8 +225,15 @@ impl App {
                             if ui.add(button("Open files")).clicked() {
                                 self.start(Command::Open { folder: false });
                             }
-                            if ui.button(if self.options==Options::default() {"Options…"} else {"Custom options…"}).clicked() {
-                                self.editing=Some(self.options);
+                            if ui
+                                .button(if self.options == Options::default() {
+                                    "Options…"
+                                } else {
+                                    "Custom options…"
+                                })
+                                .clicked()
+                            {
+                                self.editing = Some(self.options);
                             }
                             if !self.files.is_empty() && ui.button("Clear").clicked() {
                                 self.finish(Reply::Opened(Vec::new(), 0));
@@ -245,7 +286,7 @@ impl App {
             .frame(panel(ctx))
             .show(ctx, |ui| {
                 ui.heading("Current metadata");
-                if self.options.policy!=Policy::default() {
+                if self.options.policy != Policy::default() {
                     ui.small("Showing selected categories only.");
                 }
                 ui.add_space(6.0);
@@ -266,7 +307,9 @@ impl App {
                                 Outcome::Verified(note) => {
                                     ui.colored_label(SUCCESS, note);
                                 }
-                                Outcome::Skipped(note) => { ui.colored_label(MUTED, note); }
+                                Outcome::Skipped(note) => {
+                                    ui.colored_label(MUTED, note);
+                                }
                                 Outcome::Failed(note) => {
                                     ui.colored_label(ERROR, note);
                                 }
@@ -292,7 +335,12 @@ impl App {
                                 )));
                                 if report.blocks == 0 {
                                     ui.colored_label(SUCCESS, "No targeted metadata found.");
-                                    if self.options.force {ui.colored_label(WARN, "Forced rewriting can change this file.");}
+                                    if self.options.force {
+                                        ui.colored_label(
+                                            WARN,
+                                            "Forced rewriting can change this file.",
+                                        );
+                                    }
                                 }
                                 if let Some(note) = retained(&report.format) {
                                     ui.add_space(6.0);
@@ -371,55 +419,42 @@ impl App {
     }
 
     fn edit_options(&mut self, ctx: &egui::Context, mut draft: Options) {
-        use Category::*;
-        let mut apply=false;
-        let mut cancel=false;
-        let response=egui::Modal::new(egui::Id::new("options")).show(ctx, |ui| {
+        let mut apply = false;
+        let mut cancel = false;
+        let response = egui::Modal::new(egui::Id::new("options")).show(ctx, |ui| {
             ui.set_width(435.0);
             ui.heading("Cleanup options");
-            ui.label("Remove checked categories from the entire list. Unchecked tags may still contain private information.");
+            ui.label("Remove checked categories from the entire list.");
+            ui.small("Unchecked tags may still contain private information.");
             ui.separator();
-            egui::ScrollArea::vertical().max_height((ctx.content_rect().height()-210.0).max(110.0)).show(ui, |ui| {
-                let mut check=|ui:&mut Ui, group, title:&str| {
-                    let mut enabled=draft.policy.enabled(group);
-                    if ui.checkbox(&mut enabled,title).changed() {draft.policy.set(group,enabled);}
-                };
-                ui.label(caption("JPEG, PNG, WebP and PNG inside icons"));
-                check(ui,Exif,"EXIF and GPS, including identifying TIFF and RAW tags");
-                check(ui,Xmp,"XMP and IPTC, including TIFF, RAW and PDF XMP");
-                check(ui,Color,"ICC color profiles");
-                check(ui,Text,"JPEG comments and PNG text");
-                check(ui,ImageExtras,"Other image tags, including thumbnails and density");
-                ui.separator();
-                ui.label(caption("Document properties"));
-                check(ui,PdfInfo,"PDF document information");
-                check(ui,OfficeCore,"Office core and OpenDocument properties");
-                check(ui,OfficeApp,"Office application properties");
-                check(ui,OfficeCustom,"Office custom properties");
-                ui.separator();
-                check(ui,Other,"Standard cleanup for all other formats");
-                ui.small("Includes audio, video, archives, HEIC, AVIF, legacy Office, and formats without individual controls.");
-                ui.separator();
-                check(ui,KeepOrientation,"Keep EXIF rotation and mirroring in JPEG, PNG and WebP");
-                ui.checkbox(&mut draft.force,"Rewrite files with no selected metadata");
-                if draft.force {ui.colored_label(WARN,"This can change bytes, permissions and times even when no tags are removed.");}
-            });
+            egui::ScrollArea::vertical()
+                .max_height((ctx.content_rect().height() - 215.0).max(110.0))
+                .show(ui, |ui| option_controls(ui, &mut draft));
             ui.separator();
             ui.horizontal(|ui| {
-                if ui.button("Defaults").clicked() {draft=Options::default();}
+                if ui.button("Defaults").clicked() {
+                    draft = Options::default();
+                }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    apply=ui.add(button("Apply").fill(ui.visuals().selection.bg_fill)).clicked();
-                    cancel=ui.add(button("Cancel")).clicked();
+                    let apply_button = button("Apply").fill(ui.visuals().selection.bg_fill);
+                    apply = ui.add(apply_button).clicked();
+                    cancel = ui.add(button("Cancel")).clicked();
                 });
             });
         });
-        self.editing=if apply || cancel || response.should_close() {None} else {Some(draft)};
-        if apply && draft!=self.options {
-            let refresh=draft.policy!=self.options.policy;
-            self.options=draft;
+        self.editing = if apply || cancel || response.should_close() {
+            None
+        } else {
+            Some(draft)
+        };
+        if apply && draft != self.options {
+            let refresh = draft.policy != self.options.policy;
+            self.options = draft;
             self.results.clear();
-            self.message="Cleanup options updated.".into();
-            if refresh {self.inspect();}
+            self.message = "Cleanup options updated.".into();
+            if refresh {
+                self.inspect();
+            }
         }
     }
 
@@ -431,7 +466,7 @@ impl App {
             if self.options.force {
                 ui.colored_label(
                     WARN,
-                    "Cleaning files with no known metadata is on. This can be dangerous.",
+                    "Files with no selected metadata will also be rewritten.",
                 );
             }
             ui.horizontal(|ui| {
@@ -468,8 +503,8 @@ impl eframe::App for App {
         self.footer(ctx);
         self.details(ctx);
         self.queue(ctx);
-        if let Some(draft)=self.editing {
-            self.edit_options(ctx,draft);
+        if let Some(draft) = self.editing {
+            self.edit_options(ctx, draft);
         } else if self.confirm {
             self.confirm_edit(ctx);
         }

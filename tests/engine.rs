@@ -778,144 +778,172 @@ fn isolated_previews_match_in_memory_reports() {
     }
 }
 
-fn selective(bytes:&[u8], policy:plain_clean::formats::Policy) -> (Report, Vec<u8>) {
+fn selective(bytes: &[u8], policy: plain_clean::formats::Policy) -> (Report, Vec<u8>) {
     use plain_clean::formats;
-    let mut out=Cursor::new(Vec::new());
-    let mut input=BufReader::with_capacity(3,Cursor::new(bytes));
-    let report=formats::clean_with(&mut input,&mut out,policy).unwrap();
-    let preview=formats::inspect_with(&mut Cursor::new(bytes),policy).unwrap();
-    assert_eq!(report.blocks,preview.blocks);
-    let cleaned=out.into_inner();
-    formats::verify(&mut Cursor::new(&cleaned),&report).unwrap();
-    (report,cleaned)
+    let mut out = Cursor::new(Vec::new());
+    let mut input = BufReader::with_capacity(3, Cursor::new(bytes));
+    let report = formats::clean_with(&mut input, &mut out, policy).unwrap();
+    let preview = formats::inspect_with(&mut Cursor::new(bytes), policy).unwrap();
+    assert_eq!(report.blocks, preview.blocks);
+    let cleaned = out.into_inner();
+    formats::verify(&mut Cursor::new(&cleaned), &report).unwrap();
+    (report, cleaned)
 }
 
-fn rotated(value:u8,big:bool) -> Vec<u8> {
-    let mut data=if big {
+fn rotated(value: u8, big: bool) -> Vec<u8> {
+    let mut data = if big {
         b"MM\0*\0\0\0\x08\0\x01\x01\x12\0\x03\0\0\0\x01\0\0\0\0\0\0\0\0".to_vec()
     } else {
         b"II*\0\x08\0\0\0\x01\0\x12\x01\x03\0\x01\0\0\0\0\0\0\0\0\0\0\0".to_vec()
     };
-    data[if big {19} else {18}]=value;
+    data[if big { 19 } else { 18 }] = value;
     data
 }
 
 #[test]
 fn orientation_rebuilt_without_private_offsets_or_bytes() {
-    use plain_clean::formats::{self,Category,Policy};
-    for big in [false,true] {
+    use plain_clean::formats::{self, Category, Policy};
+    for big in [false, true] {
         for n in 1..=9 {
-            let mut raw=rotated(n,big);
+            let mut raw = rotated(n, big);
             raw.extend_from_slice(b"Private data");
-            let mut jpeg=fixture!("photo.jpg");
-            let mut expected=jpeg.clone();
-            jpeg.splice(2..2,segment(0xe1,&[&b"Exif\0\0"[..],&raw].concat()));
+            let mut jpeg = fixture!("photo.jpg");
+            let mut expected = jpeg.clone();
+            jpeg.splice(2..2, segment(0xe1, &[&b"Exif\0\0"[..], &raw].concat()));
             if (2..=8).contains(&n) {
-                expected.splice(2..2,segment(0xe1,&[&b"Exif\0\0"[..],&rotated(n,false)].concat()));
+                expected.splice(
+                    2..2,
+                    segment(0xe1, &[&b"Exif\0\0"[..], &rotated(n, false)].concat()),
+                );
             }
-            verify(&jpeg,&expected);
-            let mut png=fixture!("image.png");
-            let mut clean=png.clone();
-            png.splice(33..33,png_chunk(b"eXIf",&raw));
+            verify(&jpeg, &expected);
+            let mut png = fixture!("image.png");
+            let mut clean = png.clone();
+            png.splice(33..33, png_chunk(b"eXIf", &raw));
             if (2..=8).contains(&n) {
-                clean.splice(33..33,png_chunk(b"eXIf",&rotated(n,false)));
+                clean.splice(33..33, png_chunk(b"eXIf", &rotated(n, false)));
             }
-            verify(&png,&clean);
-            let mut policy=Policy::default();
-            policy.set(Category::KeepOrientation,false);
-            assert_eq!(selective(&png,policy).1,fixture!("image.png"));
-            assert_eq!(selective(&jpeg,policy).1,fixture!("photo.jpg"));
+            verify(&png, &clean);
+            let mut policy = Policy::default();
+            policy.set(Category::KeepOrientation, false);
+            assert_eq!(selective(&png, policy).1, fixture!("image.png"));
+            assert_eq!(selective(&jpeg, policy).1, fixture!("photo.jpg"));
         }
     }
-    let mut png=fixture!("image.png");
-    let mut raw=rotated(6,false);
+    let mut png = fixture!("image.png");
+    let mut raw = rotated(6, false);
     raw.extend_from_slice(b"private");
-    png.splice(33..33,png_chunk(b"eXIf",&raw));
-    let report=filtered(&png).unwrap().0;
-    for bad in [png, fixture!("image.png"), fixture!("photo.jpg"), vec![0], tagged_png()] {
-        assert!(formats::verify(&mut Cursor::new(&bad),&report).is_err());
+    png.splice(33..33, png_chunk(b"eXIf", &raw));
+    let report = filtered(&png).unwrap().0;
+    for bad in [
+        png,
+        fixture!("image.png"),
+        fixture!("photo.jpg"),
+        vec![0],
+        tagged_png(),
+    ] {
+        assert!(formats::verify(&mut Cursor::new(&bad), &report).is_err());
     }
 }
 
 #[test]
 fn webp_keeps_rotation_and_selected_profile_with_correct_riff_flags() {
-    use plain_clean::formats::{Category,Policy};
-    let mut webp=fixture!("still.webp");
-    webp.splice(12..12, b"VP8X\x0a\0\0\0\x2c\0\0\0\x0f\0\0\x0d\0\0".iter().copied());
-    webp.splice(30..30,b"ICCP\x02\0\0\0ab".iter().copied());
-    let mut expected=webp.clone();
-    let mut raw=rotated(8,true);
+    use plain_clean::formats::{Category, Policy};
+    let mut webp = fixture!("still.webp");
+    webp.splice(
+        12..12,
+        b"VP8X\x0a\0\0\0\x2c\0\0\0\x0f\0\0\x0d\0\0".iter().copied(),
+    );
+    webp.splice(30..30, b"ICCP\x02\0\0\0ab".iter().copied());
+    let mut expected = webp.clone();
+    let mut raw = rotated(8, true);
     raw.extend_from_slice(b"owner");
     webp.extend_from_slice(b"EXIF\x1f\0\0\0");
     webp.extend(raw);
     webp.extend_from_slice(b"\0XMP \x02\0\0\0xy");
-    expected[20]=0x28;
+    expected[20] = 0x28;
     expected.extend_from_slice(b"EXIF\x1a\0\0\0");
-    expected.extend(rotated(8,false));
-    for data in [&mut webp,&mut expected] {
-        let n=(data.len()-8) as u32;
+    expected.extend(rotated(8, false));
+    for data in [&mut webp, &mut expected] {
+        let n = (data.len() - 8) as u32;
         data[4..8].copy_from_slice(&n.to_le_bytes());
     }
-    let mut policy=Policy::default();
-    policy.set(Category::Color,false);
-    let (report,cleaned)=selective(&webp,policy);
-    assert_eq!(report.blocks,2);
-    assert_eq!(cleaned,expected);
-    assert_eq!(selective(&cleaned,policy).0.blocks,0);
-    assert_eq!(selective(&webp,Policy::default()).1[20],8);
+    let mut policy = Policy::default();
+    policy.set(Category::Color, false);
+    let (report, cleaned) = selective(&webp, policy);
+    assert_eq!(report.blocks, 2);
+    assert_eq!(cleaned, expected);
+    assert_eq!(selective(&cleaned, policy).0.blocks, 0);
+    assert_eq!(selective(&webp, Policy::default()).1[20], 8);
 }
 
 #[test]
 fn unchecked_categories_stay_byte_for_byte_and_preview_matches() {
-    use plain_clean::formats::{Category,Policy};
-    let mut policy=Policy::default();
-    policy.set(Category::Text,false);
-    let mut png=tagged_png();
-    png.splice(33..33,png_chunk(b"iTXt", b"XML:com.adobe.xmp\0\0\0\0\0private"));
-    let (report,kept)=selective(&png,policy);
-    assert_eq!(report.blocks,1);
-    assert_eq!(kept,tagged_png());
-    let mut jpeg=fixture!("photo.jpg");
-    jpeg.splice(2..2,segment(0xfe,b"keep"));
-    jpeg.splice(2..2,segment(0xe1,b"Exif\0\0private"));
-    let mut tagged=jpeg.clone();
-    tagged.splice(2..2,segment(0xed,b"remove"));
-    policy.set(Category::Exif,false);
-    assert_eq!(selective(&tagged,policy).1,jpeg);
-    let temp=Temp::new();
-    let path=temp.0.join("test.png");
-    fs::write(&path,&png).unwrap();
-    let item=pick(&path);
-    let stop=AtomicBool::new(false);
-    let preview=files::preview_with(&item,&stop,Path::new(env!("CARGO_BIN_EXE_plain-clean")),policy).unwrap();
-    assert_eq!(preview.blocks,1);
-    let saved=files::clean_with(&item,&Target::Replace,&stop,false,policy).unwrap();
-    assert_eq!(saved.removed,Some(1));
-    assert_eq!(fs::read(path).unwrap(),kept);
+    use plain_clean::formats::{Category, Policy};
+    let mut policy = Policy::default();
+    policy.set(Category::Text, false);
+    let mut png = tagged_png();
+    png.splice(
+        33..33,
+        png_chunk(b"iTXt", b"XML:com.adobe.xmp\0\0\0\0\0private"),
+    );
+    let (report, kept) = selective(&png, policy);
+    assert_eq!(report.blocks, 1);
+    assert_eq!(kept, tagged_png());
+    let mut jpeg = fixture!("photo.jpg");
+    jpeg.splice(2..2, segment(0xfe, b"keep"));
+    jpeg.splice(2..2, segment(0xe1, b"Exif\0\0private"));
+    let mut tagged = jpeg.clone();
+    tagged.splice(2..2, segment(0xed, b"remove"));
+    policy.set(Category::Exif, false);
+    assert_eq!(selective(&tagged, policy).1, jpeg);
+    let temp = Temp::new();
+    let path = temp.0.join("test.png");
+    fs::write(&path, &png).unwrap();
+    let item = pick(&path);
+    let stop = AtomicBool::new(false);
+    let preview = files::preview_with(
+        &item,
+        &stop,
+        Path::new(env!("CARGO_BIN_EXE_plain-clean")),
+        policy,
+    )
+    .unwrap();
+    assert_eq!(preview.blocks, 1);
+    let saved = files::clean_with(&item, &Target::Replace, &stop, false, policy).unwrap();
+    assert_eq!(saved.removed, Some(1));
+    assert_eq!(fs::read(path).unwrap(), kept);
 }
 
 #[test]
 fn office_selection_keeps_custom_properties() {
-    use plain_clean::formats::{Category,Policy};
-    let mut policy=Policy::default();
-    policy.set(Category::OfficeCustom,false);
-    let (report,cleaned)=selective(&package("DOCX",None),policy);
-    assert_eq!(report.blocks,2);
-    let preview=plain_clean::formats::inspect(&mut Cursor::new(cleaned)).unwrap();
-    assert_eq!(preview.blocks,1);
-    assert!(preview.rows.iter().any(|(k,_)|k=="docProps/custom.xml"));
+    use plain_clean::formats::{Category, Policy};
+    let mut policy = Policy::default();
+    policy.set(Category::OfficeCustom, false);
+    let (report, cleaned) = selective(&package("DOCX", None), policy);
+    assert_eq!(report.blocks, 2);
+    let preview = plain_clean::formats::inspect(&mut Cursor::new(cleaned)).unwrap();
+    assert_eq!(preview.blocks, 1);
+    assert!(preview.rows.iter().any(|(k, _)| k == "docProps/custom.xml"));
 }
 
 #[test]
 fn excluded_formats_are_never_replaced_even_with_force() {
-    use plain_clean::formats::{Category,Policy};
-    let mut policy=Policy::default();
-    policy.set(Category::Other,false);
-    let temp=Temp::new();
-    let path=temp.0.join("test.pgm");
-    let data=b"P5\n#camera\n1 1\n255\nX";
-    fs::write(&path,data).unwrap();
-    let saved=files::clean_with(&pick(&path),&Target::Replace,&AtomicBool::new(false),true,policy).unwrap();
-    assert_eq!(saved.removed,None);
-    assert_eq!(fs::read(path).unwrap(),data);
+    use plain_clean::formats::{Category, Policy};
+    let mut policy = Policy::default();
+    policy.set(Category::Other, false);
+    let temp = Temp::new();
+    let path = temp.0.join("test.pgm");
+    let data = b"P5\n#camera\n1 1\n255\nX";
+    fs::write(&path, data).unwrap();
+    let saved = files::clean_with(
+        &pick(&path),
+        &Target::Replace,
+        &AtomicBool::new(false),
+        true,
+        policy,
+    )
+    .unwrap();
+    assert_eq!(saved.removed, None);
+    assert_eq!(fs::read(path).unwrap(), data);
 }

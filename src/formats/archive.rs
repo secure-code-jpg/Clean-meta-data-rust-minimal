@@ -384,10 +384,15 @@ pub(super) fn filter(
             "Pages" | "Numbers" | "Keynote" => name.to_ascii_lowercase().ends_with(".plist"),
             _ => false,
         };
-        if !target { continue; }
+        if !target {
+            continue;
+        }
         let file = archive.by_index(i).map_err(|_| bad())?;
         let size = file.size();
-        require(size <= cap && size <= budget, "Oversized archive properties.")?;
+        require(
+            size <= cap && size <= budget,
+            "Oversized archive properties.",
+        )?;
         budget -= size;
         let mut raw = Vec::with_capacity(size as usize);
         file.take(size + 1).read_to_end(&mut raw)?;
@@ -402,7 +407,9 @@ pub(super) fn filter(
                 _ => super::docs::clean_plist(&mut raw, info),
             }
         }
-        if !info.preview && info.blocks > before { rewritten.insert(i, raw); }
+        if !info.preview && info.blocks > before {
+            rewritten.insert(i, raw);
+        }
     }
     if info.preview || info.blocks == 0 {
         drop(archive);
