@@ -120,7 +120,11 @@ pub(super) fn filter(
                 raw = rest;
             }
         }
-        let body = raw.trim_ascii();
+        // A bare CR could put content on the same physical line as a comment.
+        let record = raw.strip_suffix(b"\n").unwrap_or(raw);
+        let record = record.strip_suffix(b"\r").unwrap_or(record);
+        require(!record.contains(&b'\r'), "Unsupported line ending.")?;
+        let body = record.trim_ascii();
         // Special extensions such as ZBrush #MRGB carry vertex colors.
         let comment = body.starts_with(b"#")
             && !body.starts_with(b"#MRGB")

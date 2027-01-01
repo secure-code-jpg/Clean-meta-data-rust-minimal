@@ -260,6 +260,26 @@ fn flat_office_cleans_only_metadata_and_honors_core_options() {
 }
 
 #[test]
+fn libreoffice_empty_basic_library_is_preserved_but_scripts_are_refused() {
+    let scripts = r#"<office:scripts>
+        <office:script script:language="ooo:Basic">
+            <ooo:libraries xmlns:ooo="http://openoffice.org/2004/office" xmlns:xlink="http://www.w3.org/1999/xlink"/>
+        </office:script>
+    </office:scripts>"#;
+    let doc = String::from_utf8(odf("text")).unwrap()
+        .replace("<office:body>", &format!("{scripts}<office:body>"));
+    let clean = String::from_utf8(checked(doc.as_bytes(), "FODT")).unwrap();
+    assert!(clean.contains(scripts));
+    for altered in [
+        doc.replace("<ooo:libraries ", "<ooo:libraries xlink:href='file:///x' "),
+        doc.replace("</office:script>", "command</office:script>"),
+        doc.replace("/>", "><ooo:module/></ooo:libraries>"),
+    ] {
+        assert!(filter(altered.as_bytes()).is_err());
+    }
+}
+
+#[test]
 fn visio_keeps_page_contents_rejects_macros_and_respects_property_selection() {
     for (doc, kind) in [
         ("drawing", "VSDX"),
@@ -341,6 +361,7 @@ fn wavefront_material_and_cue_lines_keep_references_colors_and_timing() {
         b"\xef\xbb\xbfFILE \"song.wav\" WAVE\r\n  TRACK 01 AUDIO\r\n    INDEX 01 00:00:00\r\n"
     );
     assert!(filter(b"# Private\nv 1 2 3\nfile\0\n").is_err());
+    assert!(filter(b"v 1 2 3\n# Private\rv 4 5 6\n").is_err());
 }
 
 #[test]
@@ -359,6 +380,10 @@ fn gzip_svg_preserves_drawing_validates_checksum_and_refuses_concatenation() {
     let crc = raw.len() - 8;
     raw[crc] ^= 1;
     assert!(filter(&raw).is_err());
+    let wrapper = gzip(br#"<?xml version="1.0"?><outer><svg><metadata>stay</metadata></svg></outer>"#);
+    let (report, output) = filter(&wrapper).unwrap();
+    assert_eq!(report.format, "GZIP");
+    assert_eq!(&output[10..], &wrapper[10..]);
 }
 
 #[test]

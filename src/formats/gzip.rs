@@ -18,7 +18,7 @@ fn drawing(r: &mut (impl BufRead + Seek)) -> io::Result<bool> {
         .take(4096)
         .read_to_end(&mut sample);
     r.seek(SeekFrom::Start(pos))?;
-    Ok(xml_docs::root_name(&sample) == Some(b"svg") || markup::text_kind(&sample) == Some("SVG"))
+    Ok(xml_docs::root_name(&sample) == Some(b"svg"))
 }
 
 fn svgz(r: &mut (impl BufRead + Seek), w: &mut impl Write, info: &mut Report) -> io::Result<()> {

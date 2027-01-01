@@ -20,6 +20,12 @@ pub(super) fn root_name(bytes: &[u8]) -> Option<&[u8]> {
             b"?>"
         } else if data.starts_with(b"<!--") {
             b"-->"
+        } else if data.starts_with(b"<!DOCTYPE svg ") {
+            let n = data.iter().position(|&b| b == b'>')?;
+            if data[..n].contains(&b'[') {
+                return None;
+            }
+            b">"
         } else {
             break;
         };
@@ -142,8 +148,36 @@ fn payload(format: &str, name: &[u8]) -> bool {
             | ("TCX", b"Activities" | b"Courses" | b"Workouts" | b"Folders")
             | ("XSPF", b"trackList")
             | ("draw.io", b"diagram")
-            | ("KRA", b"about" | b"author")
     )
+}
+
+// Even a new LibreOffice document contains an empty Basic library. Accept
+// just the placeholder, never a module, a linked library or a script body.
+fn empty_basic(reader: &mut Reader<&[u8]>, node: &BytesStart<'_>) -> io::Result<()> {
+    let error = "Unsupported document script.";
+    let mut attrs = node.attributes();
+    let lang = attrs.next().ok_or_else(bad)?.map_err(|_| bad())?;
+    require(
+        lang.key.as_ref() == b"script:language"
+            && lang.value.as_ref() == b"ooo:Basic"
+            && attrs.next().is_none(),
+        error,
+    )?;
+    let mut placeholder = false;
+    loop {
+        match reader.read_event().map_err(|_| bad())? {
+            Event::Text(t) if t.trim_ascii().is_empty() => (),
+            Event::Empty(n) if !placeholder && n.name().as_ref() == b"ooo:libraries" => {
+                for a in n.attributes() {
+                    let a = a.map_err(|_| bad())?;
+                    require(matches!(a.key.as_ref(), b"xmlns:ooo" | b"xmlns:xlink"), error)?;
+                }
+                placeholder = true;
+            }
+            Event::End(e) if placeholder && e.name().as_ref() == b"office:script" => return Ok(()),
+            _ => return Err(invalid(error)),
+        }
+    }
 }
 
 pub(super) fn rewrite(data: &[u8], w: &mut impl Write, info: &mut Report) -> io::Result<()> {
@@ -160,7 +194,8 @@ pub(super) fn rewrite(data: &[u8], w: &mut impl Write, info: &mut Report) -> io:
     let mut reader = Reader::from_reader(data);
     let mut parents: Vec<&[u8]> = Vec::new();
     let mut seen = false;
-    let mut body = false;
+    // Krita stores the painting in maindoc.xml. Its properties may be empty.
+    let mut body = info.format == "KRA";
     let mut copy_from = 0;
     let mut skip = None;
     loop {
@@ -187,12 +222,17 @@ pub(super) fn rewrite(data: &[u8], w: &mut impl Write, info: &mut Report) -> io:
                     depth < 128 && name.len() <= 256 && to - from <= 1024 * 1024,
                     "Oversized XML element.",
                 )?;
+                if name == b"office:script" {
+                    require(!empty && depth == 2 && parents[1] == b"office:scripts", "Unexpected script.")?;
+                    empty_basic(&mut reader, node)?;
+                    continue;
+                }
                 require(
                     !matches!(
                         node.local_name().as_ref(),
                         b"Signature" | b"signature" | b"encryption-data"
-                    ) && name != b"office:script",
-                    "Signed, encrypted or scripted document.",
+                    ),
+                    "Signed or encrypted document.",
                 )?;
                 if depth == 0 {
                     require(!seen && !empty, "Unexpected document root.")?;
@@ -216,7 +256,7 @@ pub(super) fn rewrite(data: &[u8], w: &mut impl Write, info: &mut Report) -> io:
                 if !empty {
                     // Preserve just the names needed for scoping or preview.
                     let parent = if skip.is_some() && info.capturing()
-                        || matches!(name, b"Activity" | b"about")
+                        || matches!(name, b"Activity" | b"about" | b"office:scripts")
                     {
                         data.get(from + 1..from + 1 + name.len()).ok_or_else(bad)?
                     } else {

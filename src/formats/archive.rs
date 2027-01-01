@@ -415,9 +415,13 @@ pub(super) fn filter(
         if kind == "EPUB" {
             raw = clean_opf(&raw, info)?;
         } else if kind == "KRA" {
-            let mut clean = Vec::new();
-            xml_docs::rewrite(&raw, &mut clean, info)?;
-            raw = clean;
+            if info.preview {
+                xml_docs::rewrite(&raw, &mut io::sink(), info)?;
+            } else {
+                let mut clean = Vec::with_capacity(raw.len());
+                xml_docs::rewrite(&raw, &mut clean, info)?;
+                raw = clean;
+            }
         } else {
             match kind {
                 "KMZ" => super::docs::clean_kml(&mut raw, info),
