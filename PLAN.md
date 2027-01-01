@@ -22,7 +22,8 @@
 | [zip 9.0.5](https://docs.rs/zip/9.0.5/) | Read and rewrite ZIP containers, including Office packages | Stored and Deflate entries only, without extraction to disk. |
 | [quick-xml 0.41.0](https://docs.rs/quick-xml/0.41.0/) | Read property fields and identify OpenDocument encryption markers | Bound XML size and depth, reject DTDs and reuse the existing dependency version. |
 | [lopdf 0.48.0](https://docs.rs/lopdf/0.48.0/) | Remove PDF document info and catalog XMP | Default features disabled. Refuse encrypted and signed files. Copy the original when nothing is removed. Cap input at 32 MiB. |
-| [flate2 1.1.11](https://docs.rs/flate2/1.1.11/) | Inflate and deflate WOFF name tables and zlib SWF | `zlib-rs` only. WOFF2 name tables stay compressed. LZMA SWF is refused. |
+| [flate2 1.1.11](https://docs.rs/flate2/1.1.11/) | Inflate and deflate WOFF name tables, zlib SWF and raw Deflate 7z headers | `zlib-rs` only. WOFF2 name tables stay compressed. LZMA SWF is refused. |
+| [lzma-rs 0.3.0](https://docs.rs/lzma-rs/0.3.0/) | Decode an LZMA or LZMA2 7z header so timestamps and the comment can be removed | Default features disabled. Packed file bytes are not decompressed. The cleaned header is stored uncompressed. |
 
 [Cargo.lock](Cargo.lock) pins transitive dependencies. Rust's standard library supplies the worker thread, atomics, bounded buffering and path handling. The project forbids unsafe code in its own crates. The runtime supplies Wayland and Mesa. No external tag-removal executables are invoked.
 
@@ -42,7 +43,7 @@
 
 ## Candidates for later formats
 
-PDF is cleaned with lopdf. MP4, MOV and M4A use the local box walker rather than mp4ameta, so a metadata edit cannot move sample offsets. TIFF, JPEG XL, HEIC, AVIF, Matroska, WebM, AAC, WOFF and SQLite use the same local parsers. Camera RAW, Photoshop, XCF, Radiance, JPEG 2000, FITS, IFF, AVI, CAF, DSD, tracker modules, SWF, PostScript, subtitles, GPS and ebook containers, glTF, torrents, ar and cpio are also local parsers. No crate was added for that set. Zlib SWF reuses flate2.
+PDF is cleaned with lopdf. MP4, MOV and M4A use the local box walker rather than mp4ameta, so a metadata edit cannot move sample offsets. TIFF, JPEG XL, HEIC, AVIF, Matroska, WebM, AAC, WOFF and SQLite use the same local parsers. Camera RAW, Photoshop, XCF, Radiance, JPEG 2000, FITS, IFF, AVI, CAF, DSD, tracker modules, SWF, PostScript, subtitles, GPS and ebook containers, glTF, torrents, ar and cpio are also local parsers. No crate was added for that set. Zlib SWF reuses flate2. TTF, OTF, Outlook MSG, WMA, WMV, ASF, KML, STL, DjVu and SubRip use local parsers too. 7z headers may be LZMA, so `lzma-rs` decodes only that header. KMZ, 3MF and iWork reuse the ZIP rewriter. RAR, 3GP and M4V are recognized and refused.
 
 Lofty is still research only and is not included in the build.
 

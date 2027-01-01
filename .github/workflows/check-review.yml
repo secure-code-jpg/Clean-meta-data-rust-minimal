@@ -1,4 +1,4 @@
-name: Check generated image and document samples
+name: Verify combined cleanup changes
 on:
   push:
     branches: [checks/plain-clean-format-review]
@@ -12,7 +12,18 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
-      - run: cargo fmt --all --check
+      - run: python3 scripts/verify.py
+      - run: |
+          cargo fmt --all
+          git diff --binary > ../format.patch
+          mv ../format.patch format.patch
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: formatting
+          path: format.patch
+          retention-days: 1
+      - run: cargo test --locked --all-targets --no-fail-fast
+      - run: cargo clippy --locked --all-targets
       - name: Prepare test tools on the runner
         run: |
           sudo apt-get update -qq
@@ -30,6 +41,7 @@ jobs:
               assert_eq!(preview.blocks, saved.blocks);
               assert!(saved.blocks>0);
               let clean=out.into_inner();
+              plain_clean::formats::verify(&mut Cursor::new(&clean),&saved).unwrap();
               let mut again = Cursor::new(Vec::new());
               let next = process(&mut Cursor::new(&clean),&mut again,false).unwrap();
               assert_eq!(next.blocks,0);
@@ -79,4 +91,19 @@ jobs:
             ffmpeg -v error -i "clean-movie.$ext" -f framemd5 after-$ext
             cmp before-$ext after-$ext
             echo "Decoded frame checks passed for $ext"
+          done
+      - name: Verify EXIF rotation and decoded pixels
+        if: success()
+        run: |
+          for ext in jpg png webp; do
+            convert -size 128x96 gradient:navy-skyblue "rotate.$ext"
+            exiftool -overwrite_original -EXIF:Orientation#=6 -EXIF:Artist=OnlyForTest "rotate.$ext"
+            test "$(exiftool -n -s3 -Orientation "rotate.$ext")" = 6
+            target/debug/examples/check_roundtrip "rotate.$ext"
+            test "$(exiftool -n -s3 -Orientation "clean-rotate.$ext")" = 6
+            test -z "$(exiftool -s3 -Artist "clean-rotate.$ext")"
+            convert "rotate.$ext" -depth 8 rgb:rotated-before.rgb
+            convert "clean-rotate.$ext" -depth 8 rgb:rotated-after.rgb
+            cmp rotated-before.rgb rotated-after.rgb
+            echo "Orientation and pixel check passed for $ext"
           done

@@ -65,6 +65,8 @@ pub enum Target {
 }
 
 pub struct Saved {
+    /// None for a skipped input. Some(0) for a verified forced rewrite.
+    pub removed: Option<usize>,
     pub updated: Option<Stamp>,
     pub note: String,
 }
@@ -195,9 +197,10 @@ fn accepted(kind: &str, name: &OsStr) -> bool {
         "Zip" => &[
             "docx", "xlsx", "pptx", "odt", "ods", "odp", "odg", "odf", "odc", "odi", "odm", "zip",
             "jar", "apk", "cbz", "cbr", "epub", "dotx", "xltx", "potx", "ppsx", "ott", "ots",
-            "otp", "otg",
+            "otp", "otg", "3mf", "kmz", "pages", "numbers", "key",
         ],
-        "OLE" => &["doc", "xls", "ppt", "dot", "xlt", "pot"],
+        "OLE" => &["doc", "xls", "ppt", "dot", "xlt", "pot", "msg"],
+        "STL" => &["stl"],
         "TXT" => &["txt"],
         "Flatpak" => &["flatpak"],
         _ => return true,
@@ -355,12 +358,16 @@ impl Seek for Checked<'_> {
 }
 
 pub fn preview(item: &Item, stop: &AtomicBool, worker: &Path) -> io::Result<preview::Preview> {
+    preview_with(item,stop,worker,formats::Policy::default())
+}
+
+pub fn preview_with(item: &Item, stop: &AtomicBool, worker: &Path, policy: formats::Policy) -> io::Result<preview::Preview> {
     check(stop)?;
     let (parent, name) = parts(&item.path)?;
     let dir = directory(parent)?;
     let (file, meta) = read_file(&dir, name, kind_at(&dir, name)?)?;
     unchanged(item, &meta)?;
-    let report = preview::read(worker, &file, stop)?;
+    let report = preview::read(worker, &file, stop, policy)?;
     check(stop)?;
     unchanged(item, &file.metadata()?)?;
     Ok(report)
@@ -429,7 +436,11 @@ fn destination(item: &Item, dest: &Target, parent: &File) -> io::Result<Pending>
     }
 }
 
-pub fn clean(item: &Item, target: &Target, stop: &AtomicBool) -> io::Result<Saved> {
+pub fn clean(item: &Item, target: &Target, stop: &AtomicBool, force: bool) -> io::Result<Saved> {
+    clean_with(item,target,stop,force,formats::Policy::default())
+}
+
+pub fn clean_with(item: &Item, target: &Target, stop: &AtomicBool, force: bool, policy: formats::Policy) -> io::Result<Saved> {
     check(stop)?;
     let (parent, name) = parts(&item.path)?;
     let dir = directory(parent)?;
@@ -445,44 +456,64 @@ pub fn clean(item: &Item, target: &Target, stop: &AtomicBool) -> io::Result<Save
     let buffer = item.size().clamp(4096, BUFFER as u64) as usize;
     let mut reader = BufReader::with_capacity(buffer, Checked(&source, stop));
     let mut writer = BufWriter::with_capacity(buffer, &output.file);
-    let report = formats::process(&mut reader, &mut writer, false)?;
+    let report = formats::clean_with(&mut reader, &mut writer, policy)?;
+    drop(reader);
     check(stop)?;
-    if replacing && report.blocks == 0 {
+    if report.excluded || (report.blocks == 0 && !force) {
         // No commit. Discard the buffered tail and skip syncing the disposable file.
         let _ = writer.into_parts();
         unchanged(item, &source.metadata()?)?;
         unchanged(item, &details(&dir, name)?)?;
         return Ok(Saved {
             updated: None,
-            note: "Already clean. Original unchanged.".into(),
+            removed: None,
+            note: if report.excluded {"Excluded by cleanup options. File left unchanged."} else {"No selected metadata. File left unchanged."}.into(),
         });
     }
     writer.flush()?;
     drop(writer);
+    output.file.rewind()?;
+    let written = Stamp::from(&output.file.metadata()?);
+    {
+        let mut verify = BufReader::with_capacity(buffer, Checked(&output.file, stop));
+        formats::verify(&mut verify,&report)?;
+    }
+    check(stop)?;
     output.file.sync_all()?;
     check(stop)?;
-    if !output.same_file()? {
+    if !output.same_file()? || Stamp::from(&output.file.metadata()?) != written {
         return Err(io::Error::other("Destination changed."));
     }
     unchanged(item, &source.metadata()?)?;
     unchanged(item, &details(&dir, name)?)?;
+    check(stop)?;
     if replacing {
         // Never truncate the source. A denied rename leaves the original in place.
         fs::renameat(&output.dir, output.name.as_os_str(), &dir, name)?;
         output.committed = true;
-        let updated = Stamp::from(&details(&dir, name)?);
+        let updated = Stamp::from(&output.file.metadata()?);
+        let note = if report.blocks==0 {
+            "Replaced and verified. No selected metadata. Forced rewrites can be dangerous.".into()
+        } else {
+            format!("Replaced and verified. Removed {} blocks.",report.blocks)
+        };
         Ok(Saved {
             updated: Some(updated),
-            note: format!("Replaced. Removed {} blocks.", report.blocks),
+            removed: Some(report.blocks),
+            note,
         })
     } else {
         output.committed = true;
+        let saved = plain(&output.name.to_string_lossy());
+        let note = if report.blocks == 0 {
+            format!("Saved and verified {saved}. No selected metadata. Forced rewrites can be dangerous.")
+        } else {
+            format!("Saved and verified {saved}. Showing the original.")
+        };
         Ok(Saved {
             updated: None,
-            note: format!(
-                "Saved {}. Showing the original.",
-                plain(&output.name.to_string_lossy())
-            ),
+            removed: Some(report.blocks),
+            note,
         })
     }
 }

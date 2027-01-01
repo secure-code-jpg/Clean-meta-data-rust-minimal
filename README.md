@@ -28,6 +28,7 @@ Select one or more supported files, right-click and choose **Open With → plain
 2. Select a row. **Current metadata** shows the source size, removable blocks and readable fields. Binary or compressed fields may show only their type and size. For some formats, **What stays** explains which details can remain after cleaning, such as GPS tracks or document revisions. **Remove selected** drops a row from the list without deleting the file.
 3. **Save clean copies** opens another portal. Pick a fresh filename for one file or an output folder for a batch. Batch copies preserve relative subfolders and add `-clean`, then a number if needed. Existing files are never overwritten in this mode.
 4. Alternatively, **Replace originals** asks for confirmation and affects every listed file. Keep backups. A read-only grant, a hard link or a portal that cannot rename a temporary sibling can prevent replacement. Use copies in that case.
+5. **Clean even if no known metadata is found** is off by default. Turn it on only if you still want a copy or a replacement when the cleaner finds nothing to remove. This can be dangerous. The file is rewritten anyway, so times, permissions or bytes that are not known metadata may change.
 
 Cancel stops pending work. Completed files stay saved. Select a failed row for details. The sidebar keeps showing the source after saving a copy. An in-place edit reloads the selected original.
 
@@ -67,10 +68,10 @@ The table lists what each cleaner removes and what it preserves. Some entries ar
 | Debian control, `.dsc` | `Maintainer`, `Uploaders`, `Changed-By` and `X-*` | Keeps package, version, file lists and checksums. Signed PGP armor is rejected. |
 | ZIP | Archive and entry comments, extra fields and modification times | Stored and Deflate only. Names and payloads stay. A second pass copies the rewritten archive. |
 | EPUB | Those ZIP fields, OPF comments, and creator, contributor, publisher, date, rights and selected `meta` properties | Keeps the package layout, text and images. |
-| JAR, APK, CBZ | ZIP comments, extra fields and modification times | Does not edit manifests or `ComicInfo.xml`. A `.cbr` file that is a ZIP is cleaned the same way. RAR is declined. |
+| JAR, APK, CBZ | ZIP comments, extra fields and modification times | Does not edit manifests or `ComicInfo.xml`. A `.cbr` file that is a ZIP is cleaned the same way. |
 | bzip2, xz | None. These streams have no filename or time field | The header is checked and the compressed bytes are copied. They are not decompressed. |
 | Zstd | Skippable frames | Compressed frames are copied without decompression. |
-| MP4, MOV, M4A, M4B | `udta`, `meta` and XMP `uuid` boxes, plus creation and modification times | Boxes become `free` so sample offsets stay valid. Protected `M4P` is refused. Audio and video samples stay encoded. Chapter markers stored in user data may be lost. |
+| MP4, MOV, M4A, M4B | `udta`, `meta` and XMP `uuid` boxes, plus creation and modification times | Boxes become `free` so sample offsets stay valid. Protected M4P, 3GP and M4V are refused. Audio and video samples stay encoded. Chapter markers stored in user data may be lost. |
 | PDF | Document info and catalog XMP | Rewrites the file. Encrypted and signed PDFs are refused. Page content stays. |
 | TIFF, DNG | Identifying tags, GPS and selected EXIF values | Tag entries and pixel offsets stay. BigTIFF is refused. |
 | CR2, NEF, ARW, ORF, RW2, PEF, SRW | The same identifying TIFF values | Pixel offsets stay. The camera label remains when the brand bytes are not one of those values. |
@@ -92,13 +93,17 @@ The table lists what each cleaner removes and what it preserves. Some entries ar
 | PostScript, EPS | Creator, recipient, dates, copyright, contact and operator comments | The page program stays. |
 | ASS, SSA | Original script, translation, editing, timing and update fields | Dialogue and cues stay. |
 | WebVTT | `NOTE` blocks | Cues stay. |
+| SubRip `.srt` | Preamble notes and a cue whose text is only a short creation, author or generator line | Cue times and the remaining dialogue stay. Cues are not renumbered. |
 | LRC | Artist, title, album, author and tool tags | Timed lyric lines stay. |
 | OPML | Owner name, email, id and dates | Outlines stay. |
 | GPX | Author, email, link, copyright, time and keywords inside the first metadata block | Tracks and waypoints stay. |
+| KML, KMZ | Author and email elements, and `href` on `link` | Placemarks and `when` times stay. KMZ also clears ZIP times and comments. |
 | FictionBook | Author, program, source and history elements | Body text stays. |
 | AbiWord | Creator, date, contributor, publisher, identifier and source metadata | Document text stays. |
 | COLLADA | Author, tool, copyright, comments and source data | Geometry stays. |
 | PLY | `comment` and `obj_info` lines | The vertex body stays. |
+| STL | The ASCII solid name and the 80-byte binary header | Facets and triangle counts stay. |
+| 3MF | Designer, author, copyright, application, dates and similar `metadata` values | Title and the mesh stay. ZIP times are cleared. |
 | glTF, GLB | `generator`, `copyright` and `author` strings | Values are blanked in place so binary chunks do not move. |
 | MOBI | The database name, Palm dates and selected EXTH fields | The book text stays. |
 | Torrent | `comment`, `created by` and `creation date` | The `info` dictionary is copied unchanged. |
@@ -109,16 +114,22 @@ The table lists what each cleaner removes and what it preserves. Some entries ar
 | MKV, WebM | Titles, writing tools, tags, attachment names and covers, chapter names and dates | Clusters are copied. A leading parent CRC-32 is recomputed in little-endian order when its contents change. |
 | AAC | Leading ID3 and trailing ID3v1 or APE tags | ADTS frames are copied. |
 | WOFF | Copyright, designer and similar name IDs, plus metadata and private blocks | Family, subfamily and the other font tables stay. |
+| TTF, OTF | The same name IDs | Family, subfamily, glyph outlines and other tables stay. The font checksum is updated. |
 | WOFF2 | Metadata and private blocks | Name tables stay compressed and are not rewritten. |
 | SQLite | `user_version` and `application_id` | Pages, schema and rows stay. |
 | ISO 9660 | Volume, publisher, preparer, application and file-id fields, and the four volume dates | Primary and Joliet descriptors only. File names, directory records and the Joliet escape bytes stay. |
 | DOC, XLS, PPT | Summary property streams and directory timestamps | The document stream is copied. Property streams keep their length. Other compound files are declined. |
+| Outlook `.msg` | Sender, creator, transport and client property streams, plus matching fixed properties and directory times | Subject and body streams stay. Lengths stay. |
+| Pages, Numbers, Keynote | Author, creator, comment and copyright strings in property lists | Title stays. Protobuf `.iwa` members and a nested `Index.zip` are not opened. |
+| 7z | File creation, access and modification times, and the archive comment | Packed file bytes stay. An encoded header is rewritten uncompressed. |
+| WMA, WMV, ASF | The file creation date, content description and extended attribute values | Packets and play duration stay. |
+| DjVu | Author, creator, producer, dates, contributor and email in plain `ANTa` and `TXTa` chunks | Page chunks stay. BZZ-compressed `ANTz` and `TXTz` annotations are kept. |
 | SHA256 | `#` comment lines | Hash lines are copied unchanged. |
 | Patch | Format-patch sender, From, Date, Author, Message-ID, MIME, `Content-*` and `X-*` headers, plus file-header timestamps | Keeps the subject, commit message and diff body. |
 | Shell | Full-line author, copyright, maintainer, generated, `$Id`, `$Header` and “written by” comments | Keeps the shebang and the script. |
 | TXT | None | Printable text is copied. Folder scans accept `.txt` only. |
 | Open Board `.obf` | Non-empty `author_name`, `author_url`, `author_email` and `email` strings | Keeps the board name, buttons and labels. |
-| Flatpak, KDBX | None. These files are recognized and declined | Rewriting a bundle or a KeePass database would break its checksums. |
+| Flatpak, KDBX, RAR, 3GP, M4V | None. These files are recognized and declined | Rewriting a bundle, a KeePass database or a RAR archive would break its checksums. 3GP and M4V are refused rather than cleaned as MP4. A RAR-based `.cbr` is declined; a ZIP-based `.cbr` is cleaned as CBZ. |
 
 **Office cleaning is limited to document properties.** Comments, tracked changes, author names in revisions, previews, hidden cells, macros outside recognized locations and embedded media can still expose information. Use copies and open the results before sharing. Signed, encrypted and macro-enabled documents are outside the supported subset.
 

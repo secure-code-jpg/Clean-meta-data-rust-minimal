@@ -14,6 +14,7 @@ fn filtered(bytes: &[u8]) -> std::io::Result<(plain_clean::formats::Report, Vec<
 fn stable(bytes: &[u8]) -> (plain_clean::formats::Report, Vec<u8>) {
     let preview = inspect(&mut Cursor::new(bytes)).unwrap();
     let (report, first) = filtered(bytes).unwrap();
+    plain_clean::formats::verify(&mut Cursor::new(&first), &report).unwrap();
     assert_eq!(preview.blocks, report.blocks);
     assert_eq!(preview.format, report.format);
     let (second, again) = filtered(&first).unwrap();

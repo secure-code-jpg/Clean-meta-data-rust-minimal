@@ -30,7 +30,7 @@ pub(super) fn prefix(bytes: &[u8]) -> bool {
                 | b"avis"
                 | b"M4P "
                 | b"crx "
-        )
+        ) || sealed::refused_brand(brand)
     })
 }
 

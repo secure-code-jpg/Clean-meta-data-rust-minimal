@@ -30,6 +30,7 @@ fn verify(bytes: &[u8], expected: &[u8]) -> plain_clean::formats::Report {
     let mut peek = Cursor::new(bytes);
     let preview = inspect(&mut peek).unwrap();
     let (report, first) = filtered(bytes).unwrap();
+    plain_clean::formats::verify(&mut Cursor::new(&first), &report).unwrap();
     assert_eq!(first, expected, "payload changed");
     assert_eq!(preview.blocks, report.blocks);
     assert!(report.blocks > 0, "expected metadata in {}", report.format);

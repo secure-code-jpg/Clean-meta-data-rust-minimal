@@ -94,9 +94,10 @@ pub(super) fn filter(
         return Err(invalid("Signed PDFs cannot be rewritten."));
     }
     info.format = "PDF";
+    if info.policy.enabled(Category::PdfInfo) {
     if let Ok(obj) = doc.trailer.get(b"Info") {
         if info.preview {
-            preview_info(&doc, obj, info);
+            if info.capturing() {preview_info(&doc, obj, info);}
         } else {
             if let Ok(id) = obj.as_reference() {
                 doc.delete_object(id);
@@ -105,9 +106,11 @@ pub(super) fn filter(
         }
         info.block("PDF info", 1);
     }
+    }
+    if info.policy.enabled(Category::Xmp) {
     if let Ok(obj) = doc.catalog().and_then(|catalog| catalog.get(b"Metadata")) {
         if info.preview {
-            preview_xmp(&doc, obj, info);
+            if info.capturing() {preview_xmp(&doc, obj, info);}
         } else {
             if let Ok(id) = obj.as_reference() {
                 doc.delete_object(id);
@@ -117,6 +120,7 @@ pub(super) fn filter(
                 .remove(b"Metadata");
         }
         info.block("PDF metadata", 1);
+    }
     }
     if info.preview {
         return Ok(());

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
-use crate::commands::{Command, Job, Reply};
+use crate::commands::{Command, Job, Options, Outcome, Reply};
+use plain_clean::formats::{Category, Policy};
 use eframe::egui::{self, Color32, Frame, RichText, Stroke, Ui};
 use plain_clean::{files::Item, preview::Preview};
 use std::path::PathBuf;
@@ -9,6 +10,7 @@ use std::time::{Duration, Instant};
 const MUTED: Color32 = Color32::from_gray(168);
 const SUCCESS: Color32 = Color32::from_rgb(128, 222, 182);
 const ERROR: Color32 = Color32::from_rgb(255, 147, 147);
+const WARN: Color32 = Color32::from_rgb(255, 196, 120);
 const INTERVAL: Duration = Duration::from_secs(1);
 
 // Describe the scope of the selected cleaner, independent of untrusted tag text.
@@ -19,7 +21,10 @@ fn retained(format: &str) -> Option<&'static str> {
         "DOCX" | "XLSX" | "PPTX" | "DOTX" | "XLTX" | "POTX" | "PPSX" | "ODT" | "ODS" | "ODP"
         | "ODG" | "ODF" | "ODC" | "ODI" | "ODM" | "OTT" | "OTS" | "OTP" | "OTG" | "DOC" | "XLS"
         | "PPT" => "Comments, revision authors, hidden content and embedded files may remain.",
-        "ZIP" | "JAR" | "CBZ" | "TAR" | "CPIO" | "AR" | "DEB" => {
+        "KMZ" | "KML" => "Map locations and coordinates remain.",
+        "Pages" | "Numbers" | "Keynote" => "Document content, nested archives and iWork protobuf records remain.",
+        "MSG" => "Message body, subject, attachments and other addresses may remain.",
+        "7z" | "ZIP" | "JAR" | "CBZ" | "TAR" | "CPIO" | "AR" | "DEB" => {
             "Entry names and the metadata inside each file remain."
         }
         "EML" | "MBOX" => "Senders, recipients, message text and attachments remain.",
@@ -71,7 +76,7 @@ fn logo(ui: &mut Ui, size: f32) {
 pub struct App {
     ctx: egui::Context,
     files: Arc<Vec<Item>>,
-    results: Vec<Result<String, String>>,
+    results: Vec<Outcome>,
     selected: usize,
     preview: Option<Result<Preview, String>>,
     message: String,
@@ -79,6 +84,8 @@ pub struct App {
     checked: Instant,
     progress: usize,
     confirm: bool,
+    options: Options,
+    editing: Option<Options>,
     closing: bool,
 }
 
@@ -101,6 +108,8 @@ impl App {
             checked: Instant::now(),
             progress: 0,
             confirm: false,
+            options: Options::default(),
+            editing: None,
             closing: false,
         };
         if !paths.is_empty() {
@@ -120,7 +129,7 @@ impl App {
     fn inspect(&mut self) {
         if let Some(item) = self.files.get(self.selected) {
             self.preview = None;
-            self.start(Command::Inspect(item.clone()));
+            self.start(Command::Inspect(item.clone(), self.options.policy));
         }
     }
 
@@ -138,13 +147,8 @@ impl App {
                     self.inspect();
                 }
             }
-            Reply::Finished(results, replaced) => {
-                let count = results.iter().filter(|r| r.is_ok()).count();
-                self.message = format!(
-                    "{count} done  ·  {} failed  ·  {} pending",
-                    results.len() - count,
-                    self.files.len() - results.len()
-                );
+            Reply::Finished(results, replaced, summary) => {
+                self.message = summary.label();
                 self.results = results;
                 if !replaced.is_empty() {
                     let files = Arc::make_mut(&mut self.files);
@@ -187,6 +191,9 @@ impl App {
                             if ui.add(button("Open files")).clicked() {
                                 self.start(Command::Open { folder: false });
                             }
+                            if ui.button(if self.options==Options::default() {"Options…"} else {"Custom options…"}).clicked() {
+                                self.editing=Some(self.options);
+                            }
                             if !self.files.is_empty() && ui.button("Clear").clicked() {
                                 self.finish(Reply::Opened(Vec::new(), 0));
                                 self.message = "Ready".into();
@@ -218,7 +225,7 @@ impl App {
                             let save =
                                 button("Save clean copies").fill(ui.visuals().selection.bg_fill);
                             if ui.add(save).clicked() {
-                                self.start(Command::Save(self.files.clone()));
+                                self.start(Command::Save(self.files.clone(), self.options));
                             }
                             if ui.add(button("Replace originals…")).clicked() {
                                 self.confirm = true;
@@ -238,6 +245,9 @@ impl App {
             .frame(panel(ctx))
             .show(ctx, |ui| {
                 ui.heading("Current metadata");
+                if self.options.policy!=Policy::default() {
+                    ui.small("Showing selected categories only.");
+                }
                 ui.add_space(6.0);
                 let Some(item) = self.files.get(self.selected) else {
                     ui.label(
@@ -253,10 +263,11 @@ impl App {
                         ui.label(RichText::new(format!("{} bytes", item.size())).color(MUTED));
                         if let Some(result) = self.results.get(self.selected) {
                             match result {
-                                Ok(note) => {
+                                Outcome::Verified(note) => {
                                     ui.colored_label(SUCCESS, note);
                                 }
-                                Err(note) => {
+                                Outcome::Skipped(note) => { ui.colored_label(MUTED, note); }
+                                Outcome::Failed(note) => {
                                     ui.colored_label(ERROR, note);
                                 }
                             }
@@ -281,6 +292,7 @@ impl App {
                                 )));
                                 if report.blocks == 0 {
                                     ui.colored_label(SUCCESS, "No targeted metadata found.");
+                                    if self.options.force {ui.colored_label(WARN, "Forced rewriting can change this file.");}
                                 }
                                 if let Some(note) = retained(&report.format) {
                                     ui.add_space(6.0);
@@ -294,7 +306,7 @@ impl App {
                                 }
                                 if report.truncated {
                                     ui.label(
-                                        "Preview limited. All targeted blocks will be removed.",
+                                        "Preview limited. Cleaning covers all selected blocks.",
                                     );
                                 }
                             }
@@ -322,13 +334,17 @@ impl App {
                     .on_hover_text("Remove from the list only").clicked()
                 {
                     Arc::make_mut(&mut self.files).remove(self.selected);
-                    if self.selected < self.results.len() { self.results.remove(self.selected).ok(); }
+                    if self.selected < self.results.len() { self.results.remove(self.selected); }
                     self.selected = self.selected.min(self.files.len().saturating_sub(1));
                     self.message = format!("{} files in the list", self.files.len());
                     self.inspect();
                 }
             });
-            ui.small("Actions apply to all listed files. Tags can affect rotation or color. Document comments and revisions remain.");
+            ui.small("Actions apply to the whole list. File content, including comments in documents, can still identify people.");
+            if self.options.policy != Policy::default() {
+                ui.colored_label(WARN,"Custom selection. Unchecked tags may contain private data.");
+            }
+            if self.options.force { ui.colored_label(WARN,"Forced rewriting is on."); }
             ui.separator();
             ui.add_enabled_ui(self.job.is_none(), |ui| {
                 egui::ScrollArea::vertical().id_salt("files").auto_shrink([false, false])
@@ -337,8 +353,9 @@ impl App {
                         let current = index == self.selected;
                         let name = self.files[index].label();
                         let text = match self.results.get(index) {
-                            Some(Ok(_)) => RichText::new(format!("Done   /   {name}")).color(SUCCESS),
-                            Some(Err(_)) => RichText::new(format!("Failed   /   {name}")).color(ERROR),
+                            Some(Outcome::Verified(_)) => RichText::new(format!("Verified   /   {name}")).color(SUCCESS),
+                            Some(Outcome::Skipped(_)) => RichText::new(format!("Skipped   /   {name}")).color(MUTED),
+                            Some(Outcome::Failed(_)) => RichText::new(format!("Failed   /   {name}")).color(ERROR),
                             None => RichText::new(&name),
                         };
                         let row = egui::Button::new(text).selected(current).truncate();
@@ -353,17 +370,76 @@ impl App {
         });
     }
 
+    fn edit_options(&mut self, ctx: &egui::Context, mut draft: Options) {
+        use Category::*;
+        let mut apply=false;
+        let mut cancel=false;
+        let response=egui::Modal::new(egui::Id::new("options")).show(ctx, |ui| {
+            ui.set_width(435.0);
+            ui.heading("Cleanup options");
+            ui.label("Remove checked categories from the entire list. Unchecked tags may still contain private information.");
+            ui.separator();
+            egui::ScrollArea::vertical().max_height((ctx.content_rect().height()-210.0).max(110.0)).show(ui, |ui| {
+                let mut check=|ui:&mut Ui, group, title:&str| {
+                    let mut enabled=draft.policy.enabled(group);
+                    if ui.checkbox(&mut enabled,title).changed() {draft.policy.set(group,enabled);}
+                };
+                ui.label(caption("JPEG, PNG, WebP and PNG inside icons"));
+                check(ui,Exif,"EXIF and GPS, including identifying TIFF and RAW tags");
+                check(ui,Xmp,"XMP and IPTC, including TIFF, RAW and PDF XMP");
+                check(ui,Color,"ICC color profiles");
+                check(ui,Text,"JPEG comments and PNG text");
+                check(ui,ImageExtras,"Other image tags, including thumbnails and density");
+                ui.separator();
+                ui.label(caption("Document properties"));
+                check(ui,PdfInfo,"PDF document information");
+                check(ui,OfficeCore,"Office core and OpenDocument properties");
+                check(ui,OfficeApp,"Office application properties");
+                check(ui,OfficeCustom,"Office custom properties");
+                ui.separator();
+                check(ui,Other,"Standard cleanup for all other formats");
+                ui.small("Includes audio, video, archives, HEIC, AVIF, legacy Office, and formats without individual controls.");
+                ui.separator();
+                check(ui,KeepOrientation,"Keep EXIF rotation and mirroring in JPEG, PNG and WebP");
+                ui.checkbox(&mut draft.force,"Rewrite files with no selected metadata");
+                if draft.force {ui.colored_label(WARN,"This can change bytes, permissions and times even when no tags are removed.");}
+            });
+            ui.separator();
+            ui.horizontal(|ui| {
+                if ui.button("Defaults").clicked() {draft=Options::default();}
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    apply=ui.add(button("Apply").fill(ui.visuals().selection.bg_fill)).clicked();
+                    cancel=ui.add(button("Cancel")).clicked();
+                });
+            });
+        });
+        self.editing=if apply || cancel || response.should_close() {None} else {Some(draft)};
+        if apply && draft!=self.options {
+            let refresh=draft.policy!=self.options.policy;
+            self.options=draft;
+            self.results.clear();
+            self.message="Cleanup options updated.".into();
+            if refresh {self.inspect();}
+        }
+    }
+
     fn confirm_edit(&mut self, ctx: &egui::Context) {
         let response = egui::Modal::new(egui::Id::new("confirm")).show(ctx, |ui| {
             ui.set_max_width(385.0);
             ui.heading(format!("Replace {} original files?", self.files.len()));
             ui.label("This cannot be undone. Tags, color profiles and rotation information may be lost. Replacements use private file permissions. Keep a backup.");
+            if self.options.force {
+                ui.colored_label(
+                    WARN,
+                    "Cleaning files with no known metadata is on. This can be dangerous.",
+                );
+            }
             ui.horizontal(|ui| {
                 if ui.add(button("Cancel")).clicked() { self.confirm = false; }
                 let replace = egui::Button::new(RichText::new("Replace originals").color(ERROR));
                 if ui.add(replace).clicked() {
                     self.confirm = false;
-                    self.start(Command::Replace(self.files.clone()));
+                    self.start(Command::Replace(self.files.clone(), self.options));
                 }
             });
         });
@@ -392,7 +468,9 @@ impl eframe::App for App {
         self.footer(ctx);
         self.details(ctx);
         self.queue(ctx);
-        if self.confirm {
+        if let Some(draft)=self.editing {
+            self.edit_options(ctx,draft);
+        } else if self.confirm {
             self.confirm_edit(ctx);
         }
         // Include jobs created by a button in this frame, even with no further input.

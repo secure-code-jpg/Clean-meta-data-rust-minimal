@@ -149,6 +149,53 @@ fn name_is(entry: &[u8], text: &str) -> bool {
     entry_name(entry) == text.encode_utf16().collect::<Vec<_>>()
 }
 
+const MSG_IDS: &[u16] = &[
+    0x0039, 0x0042, 0x0064, 0x0065, 0x0075, 0x0076, 0x007D, 0x0C1A, 0x0C1E, 0x0C1F, 0x0E06, 0x1035,
+    0x3007, 0x3008, 0x5D01, 0x5D02,
+];
+
+fn entry_text(entry: &[u8]) -> String {
+    entry_name(entry)
+        .into_iter()
+        .map(|unit| char::from_u32(u32::from(unit)).unwrap_or('\u{FFFD}'))
+        .collect()
+}
+
+fn msg_property(name: &str) -> Option<u16> {
+    let rest = name.strip_prefix("__substg1.0_")?;
+    if rest.len() < 8 || !rest.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    u16::from_str_radix(&rest[..4], 16).ok()
+}
+
+fn blank_msg_properties(data: &mut [u8], info: &mut Report) {
+    if data.len() < 8 {
+        return;
+    }
+    let header = if data.len() >= 32 && (data.len() - 32).is_multiple_of(16) {
+        32
+    } else if (data.len() - 8).is_multiple_of(16) {
+        8
+    } else {
+        return;
+    };
+    let mut i = header;
+    while i + 16 <= data.len() {
+        let ty = u16::from_le_bytes([data[i], data[i + 1]]);
+        let id = u16::from_le_bytes([data[i + 2], data[i + 3]]);
+        let inline = matches!(
+            ty,
+            0x0002 | 0x0003 | 0x0004 | 0x0005 | 0x000B | 0x0040 | 0x0048
+        );
+        if inline && MSG_IDS.contains(&id) && data[i + 8..i + 16].iter().any(|b| *b != 0) {
+            data[i + 8..i + 16].fill(0);
+            info.block("Message property", 8);
+        }
+        i += 16;
+    }
+}
+
 fn summary_kind(entry: &[u8]) -> Option<[u8; 16]> {
     let name = entry_name(entry);
     if name.first() != Some(&5) {
@@ -303,19 +350,28 @@ pub(super) fn filter(
         "Broken OLE directory.",
     )?;
     let mut format = None;
+    let mut message = false;
     for entry in dir.as_chunks::<128>().0 {
         if entry[66] == 0 {
             continue;
         }
+        let text = entry_text(entry);
         if name_is(entry, "WordDocument") {
             format = Some("DOC");
         } else if name_is(entry, "Workbook") || name_is(entry, "Book") {
             format = format.or(Some("XLS"));
         } else if name_is(entry, "PowerPoint Document") {
             format = format.or(Some("PPT"));
+        } else if text.starts_with("__substg1.0_")
+            || text == "__properties_version1.0"
+            || text == "__nameid_version1.0"
+        {
+            message = true;
         }
     }
-    info.format = format.ok_or_else(|| invalid("Unsupported OLE document."))?;
+    info.format = format
+        .or(message.then_some("MSG"))
+        .ok_or_else(|| invalid("Unsupported OLE document."))?;
     let root = dir
         .as_chunks::<128>()
         .0
@@ -359,6 +415,47 @@ pub(super) fn filter(
             info.block("OLE time", 16);
         }
         let Some(fmtid) = summary_kind(entry) else {
+            if info.format == "MSG" {
+                let text = entry_text(entry);
+                if text == "__properties_version1.0" {
+                    let parts = stream_locations(
+                        &data,
+                        &fat,
+                        &mini_fat,
+                        &root_chain,
+                        entry,
+                        sector,
+                        mini,
+                        cutoff,
+                    )?;
+                    if !parts.is_empty() {
+                        let mut current = read_locations(&data, &parts);
+                        let before = current.clone();
+                        blank_msg_properties(&mut current, info);
+                        if current != before {
+                            write_locations(&mut data, &parts, &current);
+                        }
+                    }
+                } else if msg_property(&text).is_some_and(|id| MSG_IDS.contains(&id)) {
+                    let parts = stream_locations(
+                        &data,
+                        &fat,
+                        &mini_fat,
+                        &root_chain,
+                        entry,
+                        sector,
+                        mini,
+                        cutoff,
+                    )?;
+                    if !parts.is_empty() {
+                        let current = read_locations(&data, &parts);
+                        if current.iter().any(|b| *b != 0) {
+                            info.block("Message field", current.len());
+                            write_locations(&mut data, &parts, &vec![0u8; current.len()]);
+                        }
+                    }
+                }
+            }
             continue;
         };
         let parts = stream_locations(
