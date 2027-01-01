@@ -11,7 +11,7 @@ Download `plain-clean.flatpak` and `plain-clean.flatpak.sha256` from the [latest
 For a development build, open [Build Flatpak](https://github.com/secure-code-jpg/Clean-meta-data-rust-minimal/actions/workflows/check.yml) and select **Run workflow**. Leave **release_tag** blank. Extract the single `plain-clean.flatpak` file from the resulting ZIP. Maintainers can publish both release downloads by running the workflow on `main` with a new version tag such as `v2.0`.
 
 ```sh
-flatpak install --user flathub org.freedesktop.Platform//25.08
+flatpak install --user flathub org.freedesktop.Platform//26.08
 flatpak install --user --bundle ./plain-clean.flatpak
 flatpak run io.github.secure_code_jpg.plain-clean
 ```

@@ -241,10 +241,10 @@ impl App {
         }
     }
 
-    fn header(&mut self, ctx: &egui::Context) {
-        egui::TopBottomPanel::top("header")
-            .frame(panel(ctx))
-            .show(ctx, |ui| {
+    fn header(&mut self, root: &mut egui::Ui) {
+        egui::Panel::top("header")
+            .frame(panel(root.ctx()))
+            .show(root, |ui| {
                 ui.horizontal(|ui| {
                     logo(ui, 36.0);
                     ui.label(RichText::new("plain-clean").strong().size(23.0));
@@ -276,10 +276,10 @@ impl App {
             });
     }
 
-    fn footer(&mut self, ctx: &egui::Context) {
-        egui::TopBottomPanel::bottom("actions")
-            .frame(panel(ctx))
-            .show(ctx, |ui| {
+    fn footer(&mut self, root: &mut egui::Ui) {
+        egui::Panel::bottom("actions")
+            .frame(panel(root.ctx()))
+            .show(root, |ui| {
                 if let Some(job) = &self.job {
                     ui.horizontal(|ui| {
                         if job.cancellable() && ui.add(button("Cancel")).clicked() {
@@ -309,13 +309,13 @@ impl App {
             });
     }
 
-    fn details(&self, ctx: &egui::Context) {
-        egui::SidePanel::right("metadata")
+    fn details(&self, root: &mut egui::Ui) {
+        egui::Panel::right("metadata")
             .resizable(true)
-            .default_width(330.0)
-            .width_range(270.0..=430.0)
-            .frame(panel(ctx))
-            .show(ctx, |ui| {
+            .default_size(330.0)
+            .size_range(270.0..=430.0)
+            .frame(panel(root.ctx()))
+            .show(root, |ui| {
                 ui.heading("Current metadata");
                 if self.options.policy != Policy::default() {
                     ui.small("Showing selected categories only.");
@@ -394,8 +394,8 @@ impl App {
             });
     }
 
-    fn queue(&mut self, ctx: &egui::Context) {
-        egui::CentralPanel::default().frame(panel(ctx)).show(ctx, |ui| {
+    fn queue(&mut self, root: &mut egui::Ui) {
+        egui::CentralPanel::default().frame(panel(root.ctx())).show(root, |ui| {
             if self.files.is_empty() {
                 ui.add_space((ui.available_height() * 0.31).max(12.0));
                 ui.vertical_centered(|ui| {
@@ -516,7 +516,8 @@ impl App {
 }
 
 impl eframe::App for App {
-    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+    fn ui(&mut self, root: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        let ctx = root.ctx().clone();
         self.poll();
         if ctx.input(|i| i.viewport().close_requested()) {
             if let Some(job) = &self.job {
@@ -530,14 +531,14 @@ impl eframe::App for App {
         if self.closing && self.job.is_none() {
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
         }
-        self.header(ctx);
-        self.footer(ctx);
-        self.details(ctx);
-        self.queue(ctx);
+        self.header(root);
+        self.footer(root);
+        self.details(root);
+        self.queue(root);
         if let Some(draft) = self.editing {
-            self.edit_options(ctx, draft);
+            self.edit_options(&ctx, draft);
         } else if self.confirm {
-            self.confirm_edit(ctx);
+            self.confirm_edit(&ctx);
         }
         // Include jobs created by a button in this frame, even with no further input.
         if self.job.is_some() {

@@ -52,6 +52,8 @@ impl Picker {
         }
         uris.iter()
             .map(|uri| {
+                let uri = url::Url::parse(uri.as_str())
+                    .map_err(|_| "Invalid URI provided by the portal.")?;
                 if uri.scheme() == "file" && uri.query().is_none() && uri.fragment().is_none() {
                     if let Ok(path) = uri.to_file_path() {
                         if path.is_absolute() {
