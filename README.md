@@ -88,7 +88,8 @@ The table lists what each cleaner removes and what it preserves. Some entries ar
 | Debian control, `.dsc` | `Maintainer`, `Uploaders`, `Changed-By` and `X-*` | Keeps package, version, file lists and checksums. Signed PGP armor is rejected. |
 | ZIP | Archive and entry comments, extra fields and modification times | Stored and Deflate only. Names and payloads stay. A second pass copies the rewritten archive. |
 | EPUB | Those ZIP fields, OPF comments, and creator, contributor, publisher, date, rights and selected `meta` properties | Keeps the package layout, text and images. |
-| JAR, APK, CBZ | ZIP comments, extra fields and modification times | Does not edit manifests or `ComicInfo.xml`. A `.cbr` file that is a ZIP is cleaned the same way. |
+| JAR, CBZ | ZIP comments, extra fields and modification times | Does not edit manifests or `ComicInfo.xml`. A `.cbr` file that is a ZIP is cleaned the same way. |
+| APK | None. Recognized and refused | ZIP metadata changes invalidate modern Android APK signatures. Archives containing a root `AndroidManifest.xml` are refused even if renamed. |
 | bzip2, xz | None. These streams have no filename or time field | The header is checked and the compressed bytes are copied. They are not decompressed. |
 | Zstd | Skippable frames | Compressed frames are copied without decompression. |
 | MP4, MOV, M4A, M4B | `udta`, `meta` and XMP `uuid` boxes, plus creation and modification times | Boxes become `free` so sample offsets stay valid. Protected M4P, 3GP and M4V are refused. Audio and video samples stay encoded. Chapter markers stored in user data may be lost. |

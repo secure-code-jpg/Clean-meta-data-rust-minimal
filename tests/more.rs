@@ -216,7 +216,7 @@ fn epub_strips_opf_identity_and_keeps_the_text() {
 }
 
 #[test]
-fn jar_apk_and_cbz_only_reset_container_metadata() {
+fn jar_and_cbz_only_reset_container_metadata() {
     let manifest = b"Manifest-Version: 1.0\r\nName: A.class\r\n";
     let clean = package(
         &[
@@ -226,14 +226,6 @@ fn jar_apk_and_cbz_only_reset_container_metadata() {
         "JAR",
     );
     assert_eq!(text_in(&clean, "META-INF/MANIFEST.MF").as_bytes(), manifest);
-    let clean = package(
-        &[
-            ("AndroidManifest.xml", b"<manifest/>", true),
-            ("META-INF/MANIFEST.MF", b"Manifest-Version: 1.0\r\n", true),
-        ],
-        "APK",
-    );
-    assert!(text_in(&clean, "AndroidManifest.xml").contains("manifest"));
     let info = b"<ComicInfo><Writer>Secret</Writer></ComicInfo>";
     let clean = package(
         &[
@@ -243,6 +235,36 @@ fn jar_apk_and_cbz_only_reset_container_metadata() {
         "CBZ",
     );
     assert!(text_in(&clean, "ComicInfo.xml").contains("Secret"));
+}
+
+#[test]
+fn apk_manifest_refuses_rewrite_before_other_package_classification() {
+    use zip::{write::SimpleFileOptions, CompressionMethod, ZipWriter};
+
+    // Synthetic APK-shaped archives, not cryptographically signed APKs.
+    // An Office marker must not bypass the refusal.
+    for mixed in [false, true] {
+        let mut zip = ZipWriter::new(Cursor::new(Vec::new()));
+        zip.set_comment("private").unwrap();
+        let options = SimpleFileOptions::default()
+            .compression_method(CompressionMethod::Stored)
+            .last_modified_time(when());
+        if mixed {
+            zip.start_file("[Content_Types].xml", options).unwrap();
+            zip.write_all(b"<Types/>").unwrap();
+        }
+        zip.start_file("AndroidManifest.xml", options).unwrap();
+        zip.write_all(b"<manifest/>").unwrap();
+        let bytes = zip.finish().unwrap().into_inner();
+
+        let err = inspect(&mut Cursor::new(&bytes)).unwrap_err();
+        assert!(err.to_string().contains("Android APKs are refused"));
+        let mut input = BufReader::with_capacity(7, Cursor::new(&bytes));
+        let mut out = Cursor::new(Vec::new());
+        let err = process(&mut input, &mut out, false).unwrap_err();
+        assert!(err.to_string().contains("Android APKs are refused"));
+        assert!(out.into_inner().is_empty());
+    }
 }
 
 #[test]

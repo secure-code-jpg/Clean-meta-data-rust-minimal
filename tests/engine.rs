@@ -305,6 +305,47 @@ fn replace_refreshes_metadata_and_respects_cancellation_and_hard_links() {
 }
 
 #[test]
+fn apk_and_renamed_zip_refuse_preview_copy_and_replacement() {
+    use std::io::Write;
+    use zip::{write::SimpleFileOptions, CompressionMethod, ZipWriter};
+
+    let mut zip = ZipWriter::new(Cursor::new(Vec::new()));
+    zip.set_comment("private").unwrap();
+    zip.start_file(
+        "AndroidManifest.xml",
+        SimpleFileOptions::default().compression_method(CompressionMethod::Stored),
+    )
+    .unwrap();
+    zip.write_all(b"<manifest/>").unwrap();
+    let bytes = zip.finish().unwrap().into_inner();
+
+    for name in ["app.apk", "renamed.zip"] {
+        let temp = Temp::new();
+        let path = temp.0.join(name);
+        let copy = temp.0.join("cleaned.zip");
+        fs::write(&path, &bytes).unwrap();
+        let item = pick(&path);
+        let stop = AtomicBool::new(false);
+        let error = preview(&item, &stop).err().expect("APK preview must fail");
+        assert!(error.to_string().contains("Android APKs are refused"));
+
+        for force in [false, true] {
+            let error = files::clean(&item, &Target::Replace, &stop, force)
+                .err()
+                .expect("APK replacement must fail");
+            assert!(error.to_string().contains("Android APKs are refused"));
+            let error = files::clean(&item, &Target::File(copy.clone()), &stop, force)
+                .err()
+                .expect("APK copy must fail");
+            assert!(error.to_string().contains("Android APKs are refused"));
+            assert_eq!(fs::read(&path).unwrap(), bytes);
+            assert!(!copy.exists());
+            assert_eq!(fs::read_dir(&temp.0).unwrap().count(), 1);
+        }
+    }
+}
+
+#[test]
 fn failed_writes_and_changed_sources_are_safe() {
     let temp = Temp::new();
     let path = temp.0.join("p.png");
