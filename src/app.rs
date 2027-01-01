@@ -65,7 +65,7 @@ fn button(text: &str) -> egui::Button<'_> {
 
 fn panel(ctx: &egui::Context) -> Frame {
     Frame::new()
-        .fill(ctx.style().visuals.panel_fill)
+        .fill(ctx.global_style().visuals.panel_fill)
         .inner_margin(18)
 }
 
@@ -157,7 +157,7 @@ pub struct App {
 impl App {
     pub fn new(ctx: &egui::Context, paths: Vec<PathBuf>) -> Self {
         ctx.set_theme(egui::Theme::Dark);
-        ctx.style_mut(|style| {
+        ctx.global_style_mut(|style| {
             style.animation_time = 0.0;
             style.spacing.item_spacing = egui::vec2(9.0, 9.0);
             style.spacing.button_padding = egui::vec2(13.0, 6.0);
@@ -241,10 +241,10 @@ impl App {
         }
     }
 
-    fn header(&mut self, ctx: &egui::Context) {
-        egui::TopBottomPanel::top("header")
-            .frame(panel(ctx))
-            .show(ctx, |ui| {
+    fn header(&mut self, root: &mut egui::Ui) {
+        egui::Panel::top("header")
+            .frame(panel(root.ctx()))
+            .show(root, |ui| {
                 ui.horizontal(|ui| {
                     logo(ui, 36.0);
                     ui.label(RichText::new("plain-clean").strong().size(23.0));
@@ -276,10 +276,10 @@ impl App {
             });
     }
 
-    fn footer(&mut self, ctx: &egui::Context) {
-        egui::TopBottomPanel::bottom("actions")
-            .frame(panel(ctx))
-            .show(ctx, |ui| {
+    fn footer(&mut self, root: &mut egui::Ui) {
+        egui::Panel::bottom("actions")
+            .frame(panel(root.ctx()))
+            .show(root, |ui| {
                 if let Some(job) = &self.job {
                     ui.horizontal(|ui| {
                         if job.cancellable() && ui.add(button("Cancel")).clicked() {
@@ -309,13 +309,13 @@ impl App {
             });
     }
 
-    fn details(&self, ctx: &egui::Context) {
-        egui::SidePanel::right("metadata")
+    fn details(&self, root: &mut egui::Ui) {
+        egui::Panel::right("metadata")
             .resizable(true)
-            .default_width(330.0)
-            .width_range(270.0..=430.0)
-            .frame(panel(ctx))
-            .show(ctx, |ui| {
+            .default_size(330.0)
+            .size_range(270.0..=430.0)
+            .frame(panel(root.ctx()))
+            .show(root, |ui| {
                 ui.heading("Current metadata");
                 if self.options.policy != Policy::default() {
                     ui.small("Showing selected categories only.");
@@ -394,8 +394,8 @@ impl App {
             });
     }
 
-    fn queue(&mut self, ctx: &egui::Context) {
-        egui::CentralPanel::default().frame(panel(ctx)).show(ctx, |ui| {
+    fn queue(&mut self, root: &mut egui::Ui) {
+        egui::CentralPanel::default().frame(panel(root.ctx())).show(root, |ui| {
             if self.files.is_empty() {
                 ui.add_space((ui.available_height() * 0.31).max(12.0));
                 ui.vertical_centered(|ui| {
@@ -516,7 +516,7 @@ impl App {
 }
 
 impl eframe::App for App {
-    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+    fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.poll();
         if ctx.input(|i| i.viewport().close_requested()) {
             if let Some(job) = &self.job {
@@ -530,14 +530,21 @@ impl eframe::App for App {
         if self.closing && self.job.is_none() {
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
         }
-        self.header(ctx);
-        self.footer(ctx);
-        self.details(ctx);
-        self.queue(ctx);
+        if self.job.is_some() {
+            ctx.request_repaint_after(INTERVAL.saturating_sub(self.checked.elapsed()));
+        }
+    }
+
+    fn ui(&mut self, root: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        let ctx = root.ctx().clone();
+        self.header(root);
+        self.footer(root);
+        self.details(root);
+        self.queue(root);
         if let Some(draft) = self.editing {
-            self.edit_options(ctx, draft);
+            self.edit_options(&ctx, draft);
         } else if self.confirm {
-            self.confirm_edit(ctx);
+            self.confirm_edit(&ctx);
         }
         // Include jobs created by a button in this frame, even with no further input.
         if self.job.is_some() {
@@ -557,7 +564,7 @@ mod tests {
         let app = App::new(&ctx, Vec::new());
         assert!(app.job.is_none());
         assert_eq!(ctx.theme(), egui::Theme::Dark);
-        assert!(ctx.style().visuals.dark_mode);
+        assert!(ctx.global_style().visuals.dark_mode);
     }
 
     #[test]

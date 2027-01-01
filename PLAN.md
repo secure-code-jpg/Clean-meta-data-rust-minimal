@@ -15,18 +15,19 @@ The options dialog sends the same category flags to the restricted preview proce
 
 | Package | Purpose | Limits |
 | --- | --- | --- |
-| [eframe 0.33.3](https://docs.rs/eframe/0.33.3/eframe/) | Re-exports egui, hosts the window and draws via Glow | Default features disabled. Enable the standard font, Wayland and Glow. Mesa uses software rendering. |
-| [ashpd 0.12.3](https://docs.rs/ashpd/0.12.3/ashpd/) | XDG FileChooser requests over the sandbox's portal bus | Only local file URIs are accepted. No picker fallback. |
-| [futures-lite 2.6.1](https://docs.rs/futures-lite/2.6.1/futures_lite/) | Wait for a portal response on the worker | No UI-thread blocking or separate application async runtime. |
-| [rustix 1.1.4](https://docs.rs/rustix/1.1.4/rustix/fs/) | Directory-relative Linux file operations and preview resource limits | Use no-follow opens, exclusive creation, rename and cleanup. |
+| [eframe 0.38.1](https://docs.rs/eframe/0.38.1/eframe/) | Re-exports egui, hosts the window and draws via Glow | Default features disabled. Enable the standard font, Wayland and Glow. Mesa uses software rendering. |
+| [ashpd 0.14.3](https://docs.rs/ashpd/0.14.3/ashpd/) | XDG FileChooser requests over the sandbox's portal bus | Only local file URIs are accepted. No picker fallback. |
+| [url 2.5.9](https://docs.rs/url/2.5.9/) | Parse the URI returned by ashpd 0.14 | Require a local file URI and reject fragments, queries and relative paths. |
+| [futures-lite 2.7.0](https://docs.rs/futures-lite/2.7.0/futures_lite/) | Wait for a portal response on the worker | No UI-thread blocking or separate application async runtime. |
+| [rustix 1.1.7](https://docs.rs/rustix/1.1.7/rustix/fs/) | Directory-relative Linux file operations and preview resource limits | Use no-follow opens, exclusive creation, rename and cleanup. |
 | [seccompiler 0.5.0](https://docs.rs/seccompiler/0.5.0/) | Install a Linux system call allowlist for the disposable preview worker | No JSON support. The app reports a failed preview if the filter cannot be installed. |
 | [libc 0.2.192](https://docs.rs/libc/0.2.192/) | Linux syscall and flag constants for seccompiler | Already present in the lockfile. No direct C calls. |
-| [kamadak-exif 0.6.1](https://docs.rs/kamadak-exif/0.6.1/exif/) | Decode common camera, location and time fields for the sidebar | Preview only. Limit input to the first sampled EXIF block. |
-| [crc32fast 1.5.0](https://docs.rs/crc32fast/1.5.0/crc32fast/) | Verify PNG checksums while streaming each chunk | Check dropped chunks too. |
-| [zip 9.0.5](https://docs.rs/zip/9.0.5/) | Read and rewrite ZIP containers, including Office, Visio and Krita packages | Stored and Deflate entries only, without extraction to disk. |
-| [quick-xml 0.41.0](https://docs.rs/quick-xml/0.41.0/) | Read document properties and filter XML documents and playlists | Bound input size and depth. Never fetch external entities. |
+| [kamadak-exif 0.6.2](https://docs.rs/kamadak-exif/0.6.2/exif/) | Decode common camera, location and time fields for the sidebar | Preview only. Limit input to the first sampled EXIF block. |
+| [crc32fast 1.5.6](https://docs.rs/crc32fast/1.5.6/crc32fast/) | Verify PNG checksums while streaming each chunk | Check dropped chunks too. |
+| [zip 9.10.1](https://docs.rs/zip/9.10.1/) | Read and rewrite ZIP containers, including Office, Visio and Krita packages | Stored and Deflate entries only, without extraction to disk. |
+| [quick-xml 0.43.0](https://docs.rs/quick-xml/0.43.0/) | Read document properties and filter XML documents and playlists | Bound input size and depth. Never fetch external entities. |
 | [lopdf 0.48.0](https://docs.rs/lopdf/0.48.0/) | Remove PDF document info and catalog XMP | Default features disabled. Refuse encrypted and signed files. Copy the original when nothing is removed. Cap input at 32 MiB. |
-| [flate2 1.1.11](https://docs.rs/flate2/1.1.11/) | Inflate and deflate WOFF name tables, zlib SWF, SVGZ and raw Deflate 7z headers | `zlib-rs` only. WOFF2 name tables stay compressed. LZMA SWF is refused. |
+| [flate2 1.2.0](https://docs.rs/flate2/1.2.0/) | Inflate and deflate WOFF name tables, zlib SWF, SVGZ and raw Deflate 7z headers | `zlib-rs` only. WOFF2 name tables stay compressed. LZMA SWF is refused. |
 | [lzma-rs 0.3.0](https://docs.rs/lzma-rs/0.3.0/) | Decode an LZMA or LZMA2 7z header so timestamps and the comment can be removed | Default features disabled. Packed file bytes are not decompressed. The cleaned header is stored uncompressed. LZMA2 chunks are preflighted. |
 
 [Cargo.lock](Cargo.lock) pins transitive dependencies. Rust's standard library supplies the worker thread, atomics, bounded buffering and path handling. The project forbids unsafe code in its own crates. The runtime supplies Wayland and Mesa. No external tag-removal executables are invoked.
