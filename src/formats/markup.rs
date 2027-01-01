@@ -997,8 +997,8 @@ fn looks_patch(bytes: &[u8]) -> bool {
         || head.starts_with(b"*** ")
         || head.starts_with(b"Index:");
     // Removing the envelope and identity headers leaves the subject at the top.
-    let mailed = bytes.starts_with(b"From ")
-        || (head.starts_with(b"Subject:") && !looks_eml(bytes));
+    let mailed =
+        bytes.starts_with(b"From ") || (head.starts_with(b"Subject:") && !looks_eml(bytes));
     if !classic && !mailed {
         return false;
     }

@@ -43,7 +43,9 @@ pub(super) fn filter(
         let bytes = u32::from_le_bytes(data[entry + 8..entry + 12].try_into().unwrap()) as usize;
         let offset = u32::from_le_bytes(data[entry + 12..entry + 16].try_into().unwrap()) as usize;
         require(
-            bytes > 0 && bytes <= budget && offset >= dir_len
+            bytes > 0
+                && bytes <= budget
+                && offset >= dir_len
                 && offset
                     .checked_add(bytes)
                     .is_some_and(|end| end <= data.len()),
@@ -64,15 +66,17 @@ pub(super) fn filter(
                 input.position() == image.len() as u64,
                 "Icon PNG is truncated.",
             )?;
-
         } else {
             require(image.len() >= 16, "Truncated icon bitmap.")?;
-            if !info.preview {body.extend_from_slice(image);}
+            if !info.preview {
+                body.extend_from_slice(image);
+            }
         }
         if !info.preview {
             require(dir_len + body.len() <= MAX as usize, "Icon is too large.")?;
-            dir[entry+8..entry+12].copy_from_slice(&((body.len()-start) as u32).to_le_bytes());
-            dir[entry+12..entry+16].copy_from_slice(&((dir_len+start) as u32).to_le_bytes());
+            dir[entry + 8..entry + 12]
+                .copy_from_slice(&((body.len() - start) as u32).to_le_bytes());
+            dir[entry + 12..entry + 16].copy_from_slice(&((dir_len + start) as u32).to_le_bytes());
         }
     }
     if info.preview || info.blocks == 0 {

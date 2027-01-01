@@ -113,31 +113,43 @@ fn decode_encoded(
 
 // The LZMA2 API has no dictionary limit parameter. Check every chunk's
 // declared expansion before decoding into a fixed-size output slice.
-fn check_lzma2(mut data:&[u8], mut remaining:usize) -> io::Result<()> {
+fn check_lzma2(mut data: &[u8], mut remaining: usize) -> io::Result<()> {
     for i in 0..=4096 {
-        let control=byte(&mut data)?;
-        if control==0 {
-            return require(remaining==0 && data.is_empty(),"Invalid LZMA2 header length.");
+        let control = byte(&mut data)?;
+        if control == 0 {
+            return require(
+                remaining == 0 && data.is_empty(),
+                "Invalid LZMA2 header length.",
+            );
         }
-        if i==0 {
-            require(control==1 || control>=0xe0,"Missing LZMA2 dictionary reset.")?;
+        if i == 0 {
+            require(
+                control == 1 || control >= 0xe0,
+                "Missing LZMA2 dictionary reset.",
+            )?;
         }
         let low = u16::from_be_bytes(take(&mut data)?) as usize + 1;
-        let (packed,expanded)=match control {
-            1|2 => (low,low),
+        let (packed, expanded) = match control {
+            1 | 2 => (low, low),
             0x80..=0xff => {
-                let packed=u16::from_be_bytes(take(&mut data)?) as usize+1;
-                if control>=0xc0 {
-                    let prop=byte(&mut data)?;
-                    require(prop<225 && prop%9+(prop/9)%5<=4,"Unsupported LZMA2 properties.")?;
+                let packed = u16::from_be_bytes(take(&mut data)?) as usize + 1;
+                if control >= 0xc0 {
+                    let prop = byte(&mut data)?;
+                    require(
+                        prop < 225 && prop % 9 + (prop / 9) % 5 <= 4,
+                        "Unsupported LZMA2 properties.",
+                    )?;
                 }
-                (packed,low+((control as usize & 31)<<16))
+                (packed, low + ((control as usize & 31) << 16))
             }
-            _=>return Err(invalid("Unknown LZMA2 control.")),
+            _ => return Err(invalid("Unknown LZMA2 control.")),
         };
-        require(expanded<=remaining && packed<=data.len(),"Invalid LZMA2 chunk size.")?;
-        remaining-=expanded;
-        data=&data[packed..];
+        require(
+            expanded <= remaining && packed <= data.len(),
+            "Invalid LZMA2 chunk size.",
+        )?;
+        remaining -= expanded;
+        data = &data[packed..];
     }
     Err(invalid("Too many LZMA2 header chunks."))
 }
@@ -182,9 +194,9 @@ fn decompress(coder: &[u8], props: &[u8], unpack: u64, packed: &[u8]) -> io::Res
         }
         [0x21] => {
             require(matches!(props, [0..=40]), "Invalid 7z LZMA2 properties.")?;
-            check_lzma2(packed,unpack as usize)?;
-            out.resize(unpack as usize,0);
-            let mut sink=&mut out[..];
+            check_lzma2(packed, unpack as usize)?;
+            out.resize(unpack as usize, 0);
+            let mut sink = &mut out[..];
             lzma_rs::lzma2_decompress(&mut io::Cursor::new(packed), &mut sink)
                 .map_err(|_| invalid("Unsupported 7z header encoding."))?;
             require(sink.is_empty(), "Truncated 7z LZMA2 header.")?;

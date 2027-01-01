@@ -30,6 +30,8 @@
 
 ## Verification
 
+The [combined sample run](https://github.com/secure-code-jpg/Clean-meta-data-rust-minimal/actions/runs/53106850427) passed 97 Rust tests. GitHub compared decoded pixels for generated JPEG, PNG, WebP, HEIC and AVIF files, checked EXIF rotation and artist removal for the first three, reopened OTT, DOCX and ODT samples with LibreOffice and compared decoded MP4 and MKV frames. These generated examples do not cover every camera or office application.
+
 See [Build Flatpak](https://github.com/secure-code-jpg/Clean-meta-data-rust-minimal/actions/workflows/check.yml) for results by revision. The workflows run on GitHub. Manual desktop portal checks are tracked in [the verification guide](docs/TESTING.md).
 
 ## Remaining coverage

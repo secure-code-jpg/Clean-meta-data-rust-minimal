@@ -236,14 +236,14 @@ fn tar_clears_owner_fields_and_keeps_the_file_bytes() {
 
 #[test]
 fn overlapping_icon_entries_cannot_exceed_the_total_budget() {
-    let mut icon=vec![0,0,1,0,0,1];
-    let offset=6+256*16;
-    let len=32768;
+    let mut icon = vec![0, 0, 1, 0, 0, 1];
+    let offset = 6 + 256 * 16;
+    let len = 32768;
     for _ in 0..256 {
-        icon.extend_from_slice(&[1,1,0,0,1,0,1,0]);
+        icon.extend_from_slice(&[1, 1, 0, 0, 1, 0, 1, 0]);
         icon.extend_from_slice(&(len as u32).to_le_bytes());
         icon.extend_from_slice(&(offset as u32).to_le_bytes());
     }
-    icon.resize(offset+len,0);
+    icon.resize(offset + len, 0);
     assert!(inspect(&mut Cursor::new(&icon)).is_err());
 }

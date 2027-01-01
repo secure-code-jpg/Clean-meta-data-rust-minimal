@@ -84,11 +84,19 @@ fn option_controls(ui: &mut Ui, draft: &mut Options) {
         }
     };
     ui.label(caption("JPEG, PNG, WebP and PNG inside icons"));
-    check(ui, Exif, "EXIF and GPS, including identifying TIFF and RAW tags");
+    check(
+        ui,
+        Exif,
+        "EXIF and GPS, including identifying TIFF and RAW tags",
+    );
     check(ui, Xmp, "XMP and IPTC, including TIFF, RAW and PDF XMP");
     check(ui, Color, "ICC color profiles");
     check(ui, Text, "JPEG comments and PNG text");
-    check(ui, ImageExtras, "Other image tags, including thumbnails and density");
+    check(
+        ui,
+        ImageExtras,
+        "Other image tags, including thumbnails and density",
+    );
     ui.separator();
     ui.label(caption("Document properties"));
     check(ui, PdfInfo, "PDF document information");
@@ -100,10 +108,17 @@ fn option_controls(ui: &mut Ui, draft: &mut Options) {
     ui.small("Includes audio, video, archives, HEIC, AVIF, legacy Office and formats without individual controls.");
     ui.separator();
     ui.label(caption("Output"));
-    check(ui, KeepOrientation, "Keep EXIF rotation and mirroring in JPEG, PNG and WebP");
+    check(
+        ui,
+        KeepOrientation,
+        "Keep EXIF rotation and mirroring in JPEG, PNG and WebP",
+    );
     ui.checkbox(&mut draft.force, "Rewrite files with no selected metadata");
     if draft.force {
-        ui.colored_label(WARN, "Bytes, permissions and times can change even when no tags are removed.");
+        ui.colored_label(
+            WARN,
+            "Bytes, permissions and times can change even when no tags are removed.",
+        );
     }
 }
 

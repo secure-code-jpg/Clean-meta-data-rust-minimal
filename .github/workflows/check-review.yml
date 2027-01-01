@@ -27,7 +27,7 @@ jobs:
       - name: Prepare test tools on the runner
         run: |
           sudo apt-get update -qq
-          sudo apt-get install --no-install-recommends -y imagemagick libheif-examples libheif-plugin-libde265 libheif-plugin-x265 libavif-bin libimage-exiftool-perl libreoffice-writer ffmpeg
+          sudo apt-get install --no-install-recommends -y imagemagick libheif-examples libheif-plugin-libde265 libheif-plugin-x265 libavif-bin libimage-exiftool-perl libreoffice-writer ffmpeg 7zip
           mkdir -p examples
           cat > examples/check_roundtrip.rs <<'RS'
           use plain_clean::formats::{inspect,process};
@@ -104,4 +104,18 @@ jobs:
             convert "clean-rotate.$ext" -depth 8 rgb:rotated-after.rgb
             cmp rotated-before.rgb rotated-after.rgb
             echo "Orientation and pixel check passed for $ext"
+          done
+      - name: Extract cleaned 7z archives and compare file bytes
+        run: |
+          mkdir -p samples
+          printf 'Archive test content\n' > samples/first.txt
+          printf 'Second synthetic file\n' > samples/second.txt
+          touch -d 2020-01-01 samples/*.txt
+          for mode in on off; do
+            7zz a -t7z -mhc="$mode" "sample-$mode.7z" samples/*.txt
+            target/debug/examples/check_roundtrip "sample-$mode.7z"
+            7zz t "clean-sample-$mode.7z"
+            7zz x "clean-sample-$mode.7z" -o"out-$mode"
+            cmp samples/first.txt "out-$mode/samples/first.txt"
+            cmp samples/second.txt "out-$mode/samples/second.txt"
           done

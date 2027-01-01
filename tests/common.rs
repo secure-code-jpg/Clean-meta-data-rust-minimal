@@ -548,13 +548,19 @@ fn sevenz_rejects_overflow_and_header_size_mismatches() {
 
 #[test]
 fn sevenz_lzma2_headers_must_fit_their_declared_output() {
-    let raw=raw_files();
-    let mut packed=vec![1,0,(raw.len()-1) as u8];
+    let raw = raw_files();
+    let mut packed = vec![1, 0, (raw.len() - 1) as u8];
     packed.extend_from_slice(&raw);
     packed.push(0);
-    let wrap=|size|sevenz(b"", &packed, &encoded_header(0,packed.len() as u64,&[0x21],&[16],size));
-    let (report,_)=stable(&wrap(raw.len() as u64));
-    assert_eq!(report.blocks,1);
+    let wrap = |size| {
+        sevenz(
+            b"",
+            &packed,
+            &encoded_header(0, packed.len() as u64, &[0x21], &[16], size),
+        )
+    };
+    let (report, _) = stable(&wrap(raw.len() as u64));
+    assert_eq!(report.blocks, 1);
     assert!(filtered(&wrap(1)).is_err());
-    assert!(filtered(&wrap(raw.len() as u64+1)).is_err());
+    assert!(filtered(&wrap(raw.len() as u64 + 1)).is_err());
 }
