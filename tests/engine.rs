@@ -577,9 +577,17 @@ fn package(kind: &str, extra: Option<&str>) -> Vec<u8> {
             _ => panic!("unknown test package"),
         };
         let mime = format!("application/vnd.openxmlformats-officedocument.{suffix}.main+xml");
-        let types = format!(r#"<Types><Override PartName="/{part}" ContentType="{mime}"/></Types>"#);
+        let types =
+            format!(r#"<Types><Override PartName="/{part}" ContentType="{mime}"/></Types>"#);
         let invalid = r#"<Types><Override PartName="/word/document.xml" ContentType="application/vnd.ms-word.document.macroEnabled.main+xml"/></Types>"#;
-        add("[Content_Types].xml", if extra == Some("macro") { invalid } else { &types });
+        add(
+            "[Content_Types].xml",
+            if extra == Some("macro") {
+                invalid
+            } else {
+                &types
+            },
+        );
         add("_rels/.rels", "<Relationships/>");
         add(part, "<document>preserved</document>");
         for file in [
@@ -600,7 +608,8 @@ fn package(kind: &str, extra: Option<&str>) -> Vec<u8> {
 fn all_office_properties_cleaned_without_changing_content() {
     use std::io::Read;
     for kind in [
-        "DOCX", "XLSX", "PPTX", "ODT", "ODS", "ODP", "ODG", "ODF", "ODC", "ODI", "ODM", "OTT", "OTS", "OTP", "OTG", "DOTX", "XLTX", "POTX", "PPSX",
+        "DOCX", "XLSX", "PPTX", "ODT", "ODS", "ODP", "ODG", "ODF", "ODC", "ODI", "ODM", "OTT",
+        "OTS", "OTP", "OTG", "DOTX", "XLTX", "POTX", "PPSX",
     ] {
         let data = package(kind, None);
         let preview = plain_clean::formats::inspect(&mut Cursor::new(&data)).unwrap();

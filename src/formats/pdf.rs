@@ -49,9 +49,12 @@ fn preview_info(doc: &Document, obj: &Object, info: &mut Report) {
             };
             if let Object::String(bytes, _) | Object::Name(bytes) = resolved {
                 if let Some(utf16) = bytes.strip_prefix(&[0xfe, 0xff]) {
-                    let words = utf16.chunks_exact(2).take(512).map(|b| u16::from_be_bytes([b[0], b[1]]));
-                    let text: String = char::decode_utf16(words).map(|c| c.unwrap_or(char::REPLACEMENT_CHARACTER)).collect();
-                    info.truncated |= utf16.len() > 1024;
+                    let (pairs, tail) = utf16.as_chunks::<2>();
+                    let words = pairs.iter().take(512).copied().map(u16::from_be_bytes);
+                    let text: String = char::decode_utf16(words)
+                        .map(|c| c.unwrap_or(char::REPLACEMENT_CHARACTER))
+                        .collect();
+                    info.truncated |= !tail.is_empty() || utf16.len() > 1024;
                     info.row(label, &text);
                 } else {
                     info.text(label, bytes);

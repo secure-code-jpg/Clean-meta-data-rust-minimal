@@ -16,11 +16,9 @@ fn retained(format: &str) -> Option<&'static str> {
     Some(match format {
         "GPX" => "Tracks, waypoint coordinates and times inside tracks stay in the file.",
         "PDF" => "Page content, annotations and attachments may still identify people.",
-        "DOCX" | "XLSX" | "PPTX" | "DOTX" | "XLTX" | "POTX" | "PPSX" | "ODT" | "ODS"
-        | "ODP" | "ODG" | "ODF" | "ODC" | "ODI" | "ODM" | "OTT" | "OTS" | "OTP" | "OTG"
-        | "DOC" | "XLS" | "PPT" => {
-            "Comments, revision authors, hidden content and embedded files may remain."
-        }
+        "DOCX" | "XLSX" | "PPTX" | "DOTX" | "XLTX" | "POTX" | "PPSX" | "ODT" | "ODS" | "ODP"
+        | "ODG" | "ODF" | "ODC" | "ODI" | "ODM" | "OTT" | "OTS" | "OTP" | "OTG" | "DOC" | "XLS"
+        | "PPT" => "Comments, revision authors, hidden content and embedded files may remain.",
         "ZIP" | "JAR" | "CBZ" | "TAR" | "CPIO" | "AR" | "DEB" => {
             "Entry names and the metadata inside each file remain."
         }

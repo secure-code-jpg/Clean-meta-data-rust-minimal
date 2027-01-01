@@ -1,22 +1,79 @@
-name: Check format filters
+name: Check generated image and document samples
 on:
   push:
     branches: [checks/plain-clean-format-review]
 permissions:
   contents: read
 jobs:
-  check:
+  samples:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 16
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
-      - run: cargo fmt --all
-      - run: git diff > ../format.patch && mv ../format.patch format.patch
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        with:
-          path: format.patch
-          name: formatting
-      - run: cargo test --locked --all-targets -- --show-output
-      - run: cargo clippy --locked --all-targets
+      - run: cargo fmt --all --check
+      - name: Prepare test tools on the runner
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install --no-install-recommends -y imagemagick libheif-examples libavif-bin libimage-exiftool-perl libreoffice-writer ffmpeg
+          mkdir -p examples
+          cat > examples/check_roundtrip.rs <<'RS'
+          use plain_clean::formats::{inspect,process};
+          use std::{io::Cursor,fs};
+          fn main() {
+              let path = std::env::args().nth(1).unwrap();
+              let input = fs::read(&path).unwrap();
+              let preview = inspect(&mut Cursor::new(&input)).unwrap();
+              let mut out = Cursor::new(Vec::new());
+              let saved = process(&mut Cursor::new(&input),&mut out,false).unwrap();
+              assert_eq!(preview.blocks, saved.blocks);
+              assert!(saved.blocks>0);
+              let clean=out.into_inner();
+              let mut again = Cursor::new(Vec::new());
+              let next = process(&mut Cursor::new(&clean),&mut again,false).unwrap();
+              assert_eq!(next.blocks,0);
+              assert_eq!(clean.as_slice(),again.get_ref().as_slice());
+              println!("{} {} blocks and stable second pass",saved.format,saved.blocks);
+              fs::write(format!("clean-{path}"),clean).unwrap();
+          }
+          RS
+          cargo build --locked --example check_roundtrip
+      - name: Compare decoded HEIC and AVIF pixels
+        run: |
+          convert -size 128x96 gradient:navy-skyblue input.jpg
+          exiftool -overwrite_original -EXIF:Artist=TestOnlyCreator input.jpg
+          heif-enc -q 75 -o image.heic input.jpg
+          avifenc --speed 8 input.jpg image.avif
+          for image in image.heic image.avif; do
+            exiftool -s3 -Artist "$image" | grep -F TestOnlyCreator
+            target/debug/examples/check_roundtrip "$image"
+            test -z "$(exiftool -s3 -Artist "clean-$image")"
+            heif-convert "$image" original.png
+            heif-convert "clean-$image" cleaned.png
+            convert original.png -depth 8 rgb:before.rgb
+            convert cleaned.png -depth 8 rgb:after.rgb
+            cmp before.rgb after.rgb
+            echo "Pixel check passed for $image"
+            rm original.png cleaned.png
+          done
+      - name: Check Writer templates and text
+        if: success() || failure()
+        run: |
+          echo 'Check this paragraph' > sample.txt
+          for ext in ott docx odt; do
+            libreoffice --headless --convert-to "$ext" sample.txt
+            target/debug/examples/check_roundtrip "sample.$ext"
+            libreoffice --headless --cat "clean-sample.$ext" | grep -F 'Check this paragraph'
+          done
+      - name: Compare decoded audio and video
+        if: success() || failure()
+        run: |
+          for ext in mp4 mkv; do
+            ffmpeg -v error -f lavfi -i 'testsrc2=size=128x96:rate=10' -t 1 -metadata title=TestOnlyCreator -c:v libx264 "movie.$ext"
+            target/debug/examples/check_roundtrip "movie.$ext"
+            ffmpeg -v error -i "movie.$ext" -f framemd5 before-$ext
+            ffmpeg -v error -i "clean-movie.$ext" -f framemd5 after-$ext
+            cmp before-$ext after-$ext
+            echo "Decoded frame checks passed for $ext"
+          done

@@ -105,7 +105,10 @@ fn ooxml(data: &[u8], path: &[u8], base: &'static str) -> io::Result<&'static st
         match reader.read_event().map_err(|_| bad())? {
             Event::Start(node) => {
                 if depth == 0 {
-                    require(!root && node.local_name().as_ref() == b"Types", "Invalid Office types.")?;
+                    require(
+                        !root && node.local_name().as_ref() == b"Types",
+                        "Invalid Office types.",
+                    )?;
                     root = true;
                 }
                 depth += 1;
@@ -123,7 +126,10 @@ fn ooxml(data: &[u8], path: &[u8], base: &'static str) -> io::Result<&'static st
                     }
                     if main {
                         require(kind.is_none(), "Duplicate Office content type.")?;
-                        let mime = mime.as_deref().and_then(|v| v.strip_prefix(PREFIX)).ok_or_else(bad)?;
+                        let mime = mime
+                            .as_deref()
+                            .and_then(|v| v.strip_prefix(PREFIX))
+                            .ok_or_else(bad)?;
                         kind = Some(match (base, mime) {
                             ("DOCX", b"wordprocessingml.document.main+xml") => "DOCX",
                             ("DOCX", b"wordprocessingml.template.main+xml") => "DOTX",

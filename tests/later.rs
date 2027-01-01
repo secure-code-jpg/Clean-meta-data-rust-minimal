@@ -448,7 +448,13 @@ fn heif_location_versions_and_inline_data() {
                 loc.extend(u16::from(inline).to_be_bytes());
             }
             loc.extend([0, 0, 0, 1]);
-            let offset = if inline { 0 } else if n == 1 { base } else { base + 5 };
+            let offset = if inline {
+                0
+            } else if n == 1 {
+                base
+            } else {
+                base + 5
+            };
             loc.extend(offset.to_be_bytes());
             loc.extend((if n == 1 { 5u32 } else { 6u32 }).to_be_bytes());
         }
