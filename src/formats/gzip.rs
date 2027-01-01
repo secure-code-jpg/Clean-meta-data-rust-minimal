@@ -60,7 +60,10 @@ fn single_member(r: &mut (impl BufRead + Seek)) -> io::Result<()> {
         "Compressed gzip exceeds 512 MiB.",
     )?;
     r.rewind()?;
-    let expanded = io::copy(&mut GzDecoder::new(&mut *r).take(LIMIT + 1), &mut io::sink())?;
+    let expanded = io::copy(
+        &mut GzDecoder::new(&mut *r).take(LIMIT + 1),
+        &mut io::sink(),
+    )?;
     require(expanded <= LIMIT, "Gzip expands beyond 512 MiB.")?;
     require(
         r.fill_buf()?.is_empty(),
