@@ -61,7 +61,7 @@ impl Policy {
             "Flat ODF" => self.enabled(OfficeCore),
             "PDF" => any(&[PdfInfo, Xmp]),
             // ZIP packages are classified after reading the central directory.
-            "Zip" | "KDBX" | "Flatpak" | "RAR" | "3GP" | "M4V" => true,
+            "Zip" | "KDBX" | "Flatpak" | "RAR" | "3GP" | "M4V" | "SQLite" => true,
             _ => self.enabled(Other),
         }
     }
