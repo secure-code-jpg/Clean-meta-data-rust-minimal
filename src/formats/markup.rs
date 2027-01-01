@@ -884,7 +884,11 @@ pub(super) fn feed(r: &mut impl BufRead, w: &mut impl Write, info: &mut Report) 
     }
 }
 
-const GIT_DIFF: &[u8] = b"diff --\x20git";
+fn has_git_diff(bytes: &[u8]) -> bool {
+    [b"diff --git ".as_slice(), b"diff -- git "]
+        .iter()
+        .any(|marker| bytes.windows(marker.len()).any(|part| part == *marker))
+}
 const TEXT_LIMIT: u64 = 32 * 1024 * 1024;
 const OBF_KEYS: [&[u8]; 4] = [b"author_name", b"author_url", b"author_email", b"email"];
 
@@ -992,14 +996,16 @@ fn looks_patch(bytes: &[u8]) -> bool {
         || head.starts_with(b"--- ")
         || head.starts_with(b"*** ")
         || head.starts_with(b"Index:");
-    let mailed = bytes.starts_with(b"From ");
+    // Removing the envelope and identity headers leaves the subject at the top.
+    let mailed =
+        bytes.starts_with(b"From ") || (head.starts_with(b"Subject:") && !looks_eml(bytes));
     if !classic && !mailed {
         return false;
     }
     if mailed {
-        return bytes.windows(GIT_DIFF.len()).any(|w| w == GIT_DIFF);
+        return has_git_diff(bytes);
     }
-    bytes.windows(GIT_DIFF.len()).any(|w| w == GIT_DIFF)
+    has_git_diff(bytes)
         || bytes.windows(3).any(|w| w == b"\n@@")
         || bytes.windows(5).any(|w| w == b"\n+++ ")
         || bytes.windows(5).any(|w| w == b"\n--- ")
@@ -1020,11 +1026,11 @@ pub(super) fn confirms_patch(r: &mut (impl Read + Seek)) -> io::Result<bool> {
             return Ok(false);
         }
         buf.extend_from_slice(&chunk[..n]);
-        if buf.windows(GIT_DIFF.len()).any(|part| part == GIT_DIFF) {
+        if has_git_diff(&buf) {
             return Ok(true);
         }
-        if buf.len() > 10 {
-            let drop_n = buf.len() - 10;
+        if buf.len() > 11 {
+            let drop_n = buf.len() - 11;
             buf.drain(..drop_n);
         }
         seen += n;
@@ -1168,10 +1174,10 @@ pub(super) fn patch(
     limit_text(r, TEXT_LIMIT)?;
     info.format = "Patch";
     let mut src = Ahead::new(r);
-    let mut in_header = false;
     let mut drop_fold = false;
     let mut prev_minus = false;
     let mut current = read_line(&mut src)?.ok_or_else(|| invalid("Empty patch."))?;
+    let mut in_header = current.starts_with(b"Subject:");
     loop {
         let next = read_line(&mut src)?;
         let next_plus = next

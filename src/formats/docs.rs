@@ -30,10 +30,14 @@ pub(super) fn kind(bytes: &[u8]) -> Option<&'static str> {
         Some("ASS")
     } else if lrc_prefix(bytes) {
         Some("LRC")
+    } else if srt_prefix(bytes) {
+        Some("SRT")
     } else if xml_root(bytes, b"opml") {
         Some("OPML")
     } else if xml_root(bytes, b"gpx") {
         Some("GPX")
+    } else if xml_root(bytes, b"kml") {
+        Some("KML")
     } else if xml_root(bytes, b"fictionbook") {
         Some("FB2")
     } else if xml_root(bytes, b"abiword") {
@@ -86,6 +90,21 @@ fn lrc_prefix(bytes: &[u8]) -> bool {
     [b"[ar:", b"[ti:", b"[al:", b"[by:", b"[re:"]
         .iter()
         .any(|tag| lower.windows(tag.len()).any(|w| w == *tag))
+}
+
+fn srt_prefix(bytes: &[u8]) -> bool {
+    let head = trimmed(bytes);
+    if head.is_empty()
+        || head.contains(&0)
+        || head.starts_with(b"<")
+        || head.starts_with(b"{")
+        || head.starts_with(b"%")
+        || head.starts_with(b"#!")
+    {
+        return false;
+    }
+    let sample = &head[..head.len().min(4096)];
+    split_lines(sample).iter().any(|line| srt_time(line))
 }
 
 fn xml_root(bytes: &[u8], tag: &[u8]) -> bool {
@@ -187,6 +206,8 @@ pub(super) fn filter(
         "Torrent" => torrent(r, w, info),
         "AR" => ar(r, w, info),
         "CPIO" => cpio(r, w, info),
+        "KML" => kml(r, w, info),
+        "SRT" => srt(r, w, info),
         _ => unreachable!(),
     }
 }
@@ -1044,6 +1065,150 @@ fn read_at(r: &mut (impl Read + Seek), at: u64, buf: &mut [u8]) -> io::Result<()
     r.read_exact(buf)
 }
 
+fn kml(r: &mut (impl BufRead + Seek), w: &mut impl Write, info: &mut Report) -> io::Result<()> {
+    let mut data = load(r, TEXT)?;
+    info.format = "KML";
+    clean_kml(&mut data, info);
+    w.write_all(&data)?;
+    Ok(())
+}
+
+fn srt(r: &mut (impl BufRead + Seek), w: &mut impl Write, info: &mut Report) -> io::Result<()> {
+    let data = load(r, TEXT)?;
+    info.format = "SRT";
+    let lines = split_lines(&data);
+    let mut i = 0;
+    let mut seen_cue = false;
+    while i < lines.len() {
+        if cue_at(&lines, i) {
+            seen_cue = true;
+            let (end, text_from) = cue_end(&lines, i);
+            let text = &lines[text_from..end];
+            if cue_is_note(text) {
+                let n: usize = lines[i..end].iter().map(|line| line.len()).sum();
+                info.block("Subtitle note", n);
+            } else {
+                for line in &lines[i..end] {
+                    w.write_all(line)?;
+                }
+            }
+            i = end;
+            continue;
+        }
+        if !seen_cue && srt_preamble(lines[i]) {
+            info.block("Subtitle note", lines[i].len());
+            i += 1;
+            continue;
+        }
+        w.write_all(lines[i])?;
+        i += 1;
+    }
+    Ok(())
+}
+
+pub(super) fn clean_kml(data: &mut [u8], info: &mut Report) {
+    blank_local(data, &[b"author", b"email"], info);
+    blank_link_href(data, info);
+}
+
+pub(super) fn clean_model(data: &mut [u8], info: &mut Report) {
+    const NAMES: &[&[u8]] = &[
+        b"designer",
+        b"author",
+        b"copyright",
+        b"application",
+        b"creationdate",
+        b"modificationdate",
+        b"license",
+        b"contributor",
+        b"producer",
+    ];
+    let lower = data.to_ascii_lowercase();
+    let mut i = 0;
+    while i < lower.len() {
+        let Some(rel) = lower[i..].windows(9).position(|w| w == b"<metadata") else {
+            break;
+        };
+        let at = i + rel;
+        if lower
+            .get(at + 9)
+            .is_some_and(|b| !b.is_ascii_whitespace() && *b != b'>')
+        {
+            i = at + 9;
+            continue;
+        }
+        let Some(gt) = lower[at..].iter().position(|b| *b == b'>') else {
+            break;
+        };
+        let tag = &lower[at..at + gt];
+        let identity = NAMES.iter().any(|name| meta_named(tag, name));
+        let content = at + gt + 1;
+        if tag.trim_ascii_end().ends_with(b"/") {
+            i = content;
+            continue;
+        }
+        let Some(end) = lower[content..]
+            .windows(11)
+            .position(|w| w == b"</metadata>")
+        else {
+            break;
+        };
+        if identity {
+            blank_span(&mut data[content..content + end], info, "3D metadata");
+        }
+        i = content + end + 11;
+    }
+}
+
+pub(super) fn clean_plist(data: &mut [u8], info: &mut Report) {
+    const KEYS: &[&[u8]] = &[
+        b"authors",
+        b"author",
+        b"comment",
+        b"copyright",
+        b"creator",
+        b"lastmodifiedby",
+        b"modifiedby",
+    ];
+    let lower = data.to_ascii_lowercase();
+    let mut i = 0;
+    while i < lower.len() {
+        let Some(rel) = lower[i..].windows(4).position(|w| w == b"<key") else {
+            break;
+        };
+        let at = i + rel;
+        if lower
+            .get(at + 4)
+            .is_some_and(|b| !b.is_ascii_whitespace() && *b != b'>')
+        {
+            i = at + 4;
+            continue;
+        }
+        let Some(gt) = lower[at..].iter().position(|b| *b == b'>') else {
+            break;
+        };
+        if lower[at + gt.saturating_sub(1)] == b'/' {
+            i = at + gt + 1;
+            continue;
+        }
+        let content = at + gt + 1;
+        let Some(end) = lower[content..].windows(6).position(|w| w == b"</key>") else {
+            break;
+        };
+        let key = lower[content..content + end].trim_ascii();
+        let after = content + end + 6;
+        let next = lower[after..]
+            .windows(4)
+            .position(|w| w == b"<key")
+            .map(|pos| after + pos)
+            .unwrap_or(lower.len());
+        if KEYS.contains(&key) {
+            blank_strings(&mut data[after..next], &lower[after..next], info);
+        }
+        i = after;
+    }
+}
+
 fn blank_elements(data: &mut [u8], tag: &[u8], info: &mut Report) {
     let lower: Vec<u8> = data.iter().map(u8::to_ascii_lowercase).collect();
     let mut open = Vec::with_capacity(tag.len() + 1);
@@ -1088,6 +1253,253 @@ fn blank_span(data: &mut [u8], info: &mut Report, label: &str) {
     {
         info.block(label, data.len());
         data.fill(b' ');
+    }
+}
+
+fn srt_time(line: &[u8]) -> bool {
+    let body = srt_visible(line);
+    body.len() == 29 && time_at(body, 0) && body[12..].starts_with(b" --> ") && time_at(body, 17)
+}
+
+fn time_at(body: &[u8], at: usize) -> bool {
+    let b = &body[at..];
+    b.len() >= 12
+        && b[..2].iter().all(u8::is_ascii_digit)
+        && b[2] == b':'
+        && b[3..5].iter().all(u8::is_ascii_digit)
+        && b[5] == b':'
+        && b[6..8].iter().all(u8::is_ascii_digit)
+        && (b[8] == b',' || b[8] == b'.')
+        && b[9..12].iter().all(u8::is_ascii_digit)
+}
+
+fn srt_visible(line: &[u8]) -> &[u8] {
+    let body = trim_end_newline(line);
+    let body = body.strip_prefix(b"\xef\xbb\xbf").unwrap_or(body);
+    body.trim_ascii()
+}
+
+fn srt_identity(text: &[u8]) -> bool {
+    if text.is_empty() || text.len() > 160 {
+        return false;
+    }
+    let lower = text.to_ascii_lowercase();
+    [
+        b"created" as &[u8],
+        b"creation",
+        b"author",
+        b"software",
+        b"generator",
+        b"converted by",
+        b"encoded by",
+        b"downloaded",
+        b"subtitle by",
+    ]
+    .iter()
+    .any(|note| lower.windows(note.len()).any(|w| w == *note))
+}
+
+fn srt_preamble(line: &[u8]) -> bool {
+    let body = srt_visible(line);
+    body.is_empty() || body.starts_with(b"#") || body.starts_with(b";") || srt_identity(body)
+}
+
+fn cue_at(lines: &[&[u8]], i: usize) -> bool {
+    if i >= lines.len() {
+        return false;
+    }
+    if srt_time(lines[i]) {
+        return true;
+    }
+    let body = srt_visible(lines[i]);
+    !body.is_empty()
+        && body.iter().all(u8::is_ascii_digit)
+        && lines.get(i + 1).is_some_and(|line| srt_time(line))
+}
+
+fn cue_end(lines: &[&[u8]], start: usize) -> (usize, usize) {
+    let text_from = if srt_time(lines[start]) {
+        start + 1
+    } else {
+        start + 2
+    };
+    let mut end = text_from;
+    while end < lines.len() && !srt_visible(lines[end]).is_empty() && !cue_at(lines, end) {
+        end += 1;
+    }
+    if end < lines.len() && srt_visible(lines[end]).is_empty() {
+        end += 1;
+    }
+    (end, text_from.min(end))
+}
+
+fn cue_is_note(lines: &[&[u8]]) -> bool {
+    let mut any = false;
+    for line in lines {
+        let body = srt_visible(line);
+        if body.is_empty() {
+            continue;
+        }
+        if !srt_identity(body) {
+            return false;
+        }
+        any = true;
+    }
+    any
+}
+
+fn blank_local(data: &mut [u8], names: &[&[u8]], info: &mut Report) {
+    let lower = data.to_ascii_lowercase();
+    let mut i = 0;
+    while i < lower.len() {
+        if lower[i] != b'<' || tag_special(&lower[i..]) {
+            i += 1;
+            continue;
+        }
+        let Some(gt) = lower[i..].iter().position(|b| *b == b'>') else {
+            break;
+        };
+        let head = &lower[i + 1..i + gt];
+        let local = local_name(head);
+        let content = i + gt + 1;
+        if names.contains(&local) && !head.trim_ascii_end().ends_with(b"/") {
+            if let Some(end) = close_local(&lower, content, local) {
+                blank_span(&mut data[content..end], info, "Document field");
+                i = end;
+                continue;
+            }
+        }
+        i = content;
+    }
+}
+
+fn blank_link_href(data: &mut [u8], info: &mut Report) {
+    let lower = data.to_ascii_lowercase();
+    let mut i = 0;
+    while i < lower.len() {
+        if lower[i] != b'<' || tag_special(&lower[i..]) {
+            i += 1;
+            continue;
+        }
+        let Some(gt) = lower[i..].iter().position(|b| *b == b'>') else {
+            break;
+        };
+        let head = &lower[i + 1..i + gt];
+        if local_name(head) == b"link" {
+            blank_attr(&mut data[i..i + gt + 1], info);
+        }
+        i += gt + 1;
+    }
+}
+
+fn tag_special(bytes: &[u8]) -> bool {
+    bytes.starts_with(b"</") || bytes.starts_with(b"<!") || bytes.starts_with(b"<?")
+}
+
+fn local_name(head: &[u8]) -> &[u8] {
+    let end = head
+        .iter()
+        .position(|b| b.is_ascii_whitespace() || *b == b'/' || *b == b'>')
+        .unwrap_or(head.len());
+    let token = &head[..end];
+    token.rsplit(|b| *b == b':').next().unwrap_or(token)
+}
+
+fn close_local(lower: &[u8], mut i: usize, local: &[u8]) -> Option<usize> {
+    let mut depth = 1i32;
+    while i < lower.len() {
+        if lower[i] != b'<' {
+            i += 1;
+            continue;
+        }
+        if lower[i..].starts_with(b"</") {
+            let gt = lower[i..].iter().position(|b| *b == b'>')?;
+            let head = &lower[i + 2..i + gt];
+            if local_name(head) == local {
+                depth -= 1;
+                if depth == 0 {
+                    return Some(i);
+                }
+            }
+            i += gt + 1;
+            continue;
+        }
+        if tag_special(&lower[i..]) {
+            i += 1;
+            continue;
+        }
+        let gt = lower[i..].iter().position(|b| *b == b'>')?;
+        let head = &lower[i + 1..i + gt];
+        if !head.trim_ascii_end().ends_with(b"/") && local_name(head) == local {
+            depth += 1;
+        }
+        i += gt + 1;
+    }
+    None
+}
+
+fn blank_attr(tag: &mut [u8], info: &mut Report) {
+    let lower = tag.to_ascii_lowercase();
+    let Some(pos) = lower.windows(5).position(|w| w == b"href=") else {
+        return;
+    };
+    let mut j = pos + 5;
+    while j < tag.len() && tag[j].is_ascii_whitespace() {
+        j += 1;
+    }
+    let Some(&quote) = tag.get(j) else {
+        return;
+    };
+    if quote != b'"' && quote != b'\'' {
+        return;
+    }
+    let start = j + 1;
+    let Some(end) = tag[start..].iter().position(|b| *b == quote) else {
+        return;
+    };
+    blank_span(&mut tag[start..start + end], info, "Document field");
+}
+
+fn meta_named(tag: &[u8], name: &[u8]) -> bool {
+    let mut quoted = b"name=\"".to_vec();
+    quoted.extend(name);
+    quoted.push(b'"');
+    if tag.windows(quoted.len()).any(|w| w == quoted.as_slice()) {
+        return true;
+    }
+    let mut apos = b"name='".to_vec();
+    apos.extend(name);
+    apos.push(b'\'');
+    tag.windows(apos.len()).any(|w| w == apos.as_slice())
+}
+
+fn blank_strings(data: &mut [u8], lower: &[u8], info: &mut Report) {
+    let mut i = 0;
+    while i < lower.len() {
+        let Some(rel) = lower[i..].windows(7).position(|w| w == b"<string") else {
+            break;
+        };
+        let at = i + rel;
+        if lower
+            .get(at + 7)
+            .is_some_and(|b| !b.is_ascii_whitespace() && *b != b'>')
+        {
+            i = at + 7;
+            continue;
+        }
+        let Some(gt) = lower[at..].iter().position(|b| *b == b'>') else {
+            break;
+        };
+        if lower[at + gt.saturating_sub(1)] == b'/' {
+            i = at + gt + 1;
+            continue;
+        }
+        let content = at + gt + 1;
+        let Some(end) = lower[content..].windows(9).position(|w| w == b"</string>") else {
+            break;
+        };
+        blank_span(&mut data[content..content + end], info, "Package field");
+        i = content + end + 9;
     }
 }
 

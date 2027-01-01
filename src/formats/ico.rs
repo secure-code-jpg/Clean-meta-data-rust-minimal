@@ -34,31 +34,49 @@ pub(super) fn filter(
         count > 0 && count <= 256 && data.len() >= 6 + count * 16,
         "Invalid icon directory.",
     )?;
-    let mut images = Vec::with_capacity(count);
+    let dir_len = 6 + count * 16;
+    let mut budget = MAX as usize - dir_len;
+    let mut dir = data[..dir_len].to_vec();
+    let mut body = Vec::new();
     for i in 0..count {
         let entry = 6 + i * 16;
         let bytes = u32::from_le_bytes(data[entry + 8..entry + 12].try_into().unwrap()) as usize;
         let offset = u32::from_le_bytes(data[entry + 12..entry + 16].try_into().unwrap()) as usize;
         require(
             bytes > 0
+                && bytes <= budget
+                && offset >= dir_len
                 && offset
                     .checked_add(bytes)
                     .is_some_and(|end| end <= data.len()),
             "Icon image is out of range.",
         )?;
+        // Repeated directory entries must not amplify a small input.
+        budget -= bytes;
+        let start = body.len();
         let image = &data[offset..offset + bytes];
         if image.starts_with(b"\x89PNG\r\n\x1a\n") {
             let mut input = Cursor::new(image);
-            let mut out = Cursor::new(Vec::new());
-            png::filter(&mut input, &mut out, info)?;
+            if info.preview {
+                png::filter(&mut input, &mut io::sink(), info)?;
+            } else {
+                png::filter(&mut input, &mut body, info)?;
+            }
             require(
                 input.position() == image.len() as u64,
                 "Icon PNG is truncated.",
             )?;
-            images.push(out.into_inner());
         } else {
             require(image.len() >= 16, "Truncated icon bitmap.")?;
-            images.push(image.to_vec());
+            if !info.preview {
+                body.extend_from_slice(image);
+            }
+        }
+        if !info.preview {
+            require(dir_len + body.len() <= MAX as usize, "Icon is too large.")?;
+            dir[entry + 8..entry + 12]
+                .copy_from_slice(&((body.len() - start) as u32).to_le_bytes());
+            dir[entry + 12..entry + 16].copy_from_slice(&((dir_len + start) as u32).to_le_bytes());
         }
     }
     if info.preview || info.blocks == 0 {
@@ -66,18 +84,6 @@ pub(super) fn filter(
             w.write_all(&data)?;
         }
         return Ok(());
-    }
-    let mut dir = data[..6 + count * 16].to_vec();
-    let mut cursor = dir.len() as u32;
-    let mut body = Vec::new();
-    for (i, image) in images.iter().enumerate() {
-        let entry = 6 + i * 16;
-        dir[entry + 8..entry + 12].copy_from_slice(&(image.len() as u32).to_le_bytes());
-        dir[entry + 12..entry + 16].copy_from_slice(&cursor.to_le_bytes());
-        cursor = cursor
-            .checked_add(image.len() as u32)
-            .ok_or_else(|| invalid("Icon is too large."))?;
-        body.extend_from_slice(image);
     }
     w.write_all(&dir)?;
     w.write_all(&body)?;

@@ -3,7 +3,6 @@ use super::*;
 
 fn metadata(key: &[u8; 4], n: usize, data: &[u8], info: &mut Report) {
     let label = match key {
-        b"eXIf" => "EXIF",
         b"iCCP" => "ICC color profile",
         b"tIME" => "Modification time",
         b"pHYs" => "Physical dimensions",
@@ -17,7 +16,6 @@ fn metadata(key: &[u8; 4], n: usize, data: &[u8], info: &mut Report) {
         return;
     }
     match key {
-        b"eXIf" => info.exif(data),
         b"tEXt" | b"iTXt" | b"zTXt" => {
             let Some(index) = data.iter().position(|&b| b == 0) else {
                 return;
@@ -103,19 +101,45 @@ pub(super) fn filter(
             keep || key[0].is_ascii_lowercase(),
             "Unknown critical PNG chunk.",
         )?;
+        // For PNG text, the keyword identifies standard XMP packets.
+        const XMP: &[u8] = b"XML:com.adobe.xmp\0";
+        let mut prefix = [0; XMP.len()];
+        let text = matches!(&key, b"tEXt" | b"iTXt" | b"zTXt");
+        let pre = if text && n >= XMP.len() {
+            r.read_exact(&mut prefix)?;
+            &prefix[..]
+        } else {
+            &[][..]
+        };
+        let group = match &key {
+            b"eXIf" => Category::Exif,
+            b"iCCP" => Category::Color,
+            _ if pre == XMP => Category::Xmp,
+            _ if text => Category::Text,
+            _ => Category::ImageExtras,
+        };
+        let keep = keep || !info.policy.enabled(group);
         if keep {
             w.write_all(&len)?;
             w.write_all(&key)?;
+            w.write_all(pre)?;
         }
         let mut hasher = crc32fast::Hasher::new();
         hasher.update(&key);
-        let cap = if !keep && info.capturing() {
+        hasher.update(pre);
+        let cap = if !keep
+            && (info.capturing()
+                || (&key == b"eXIf" && info.policy.enabled(Category::KeepOrientation)))
+        {
             n.min(SAMPLE)
         } else {
             0
         };
         let mut data = Vec::with_capacity(cap);
-        pump(r, n, |buf| {
+        if cap > 0 {
+            data.extend_from_slice(pre);
+        }
+        pump(r, n - pre.len(), |buf| {
             hasher.update(buf);
             if keep {
                 w.write_all(buf)?;
@@ -131,6 +155,16 @@ pub(super) fn filter(
         )?;
         if keep {
             w.write_all(&crc)?;
+        } else if &key == b"eXIf" {
+            if let Some(clean) = orientation::filter(&data, n, info)? {
+                let mut hash = crc32fast::Hasher::new();
+                hash.update(&key);
+                hash.update(&clean);
+                w.write_all(&(clean.len() as u32).to_be_bytes())?;
+                w.write_all(&key)?;
+                w.write_all(&clean)?;
+                w.write_all(&hash.finalize().to_be_bytes())?;
+            }
         } else {
             metadata(&key, n, &data, info);
         }

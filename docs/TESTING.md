@@ -31,3 +31,10 @@ Headless startup does not exercise a human granting or denying a portal request.
 - Compare the decoded image before and after saving synthetic HEIC and AVIF files. Check a second pass for zero targeted blocks. The cleaner must refuse items that share bytes with metadata.
 - Select a GPX file and confirm that **What stays** mentions coordinates. Inspect a template next and check that the note changes to describe document revisions.
 - For the measured preview read count, run the GitHub test named `preview_skips_media_and_still_finds_metadata_after_it` with output enabled. The fixture uses a 4 KiB buffer and a 4 MiB audio payload. The test measures bytes read. It does not measure elapsed time.
+
+## Cleanup controls
+
+- Use a generated portrait with EXIF orientation 6, a camera name and an ICC profile. Keep ICC, remove EXIF and confirm the sidebar updates. Check rotation, retained ICC and removed camera name after saving. Repeat with orientation retention disabled.
+- Check the independent toggles for PDF document information and XMP, then for Office core, application and custom properties. Cancel the options dialog and confirm that it leaves the current selection intact.
+- Mix a tagged file, a clean file and a malformed file. Check that verified, skipped and failed counts match the row details. Cancel a longer batch and compare the cancelled count with pending rows.
+- Confirm an excluded format is skipped even with forced rewriting enabled. Confirm changing options or selecting files does not grant additional Flatpak access.

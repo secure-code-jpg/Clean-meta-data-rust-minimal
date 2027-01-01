@@ -2,13 +2,16 @@
 //! Streaming container filters. Preview and cleaning share the same rules.
 mod aac;
 mod archive;
+mod asf;
 mod audio;
 mod bmp;
 mod boxes;
 mod compress;
+mod djvu;
 mod docs;
 mod ebml;
 mod flac;
+mod font;
 mod gif;
 mod gzip;
 mod heif;
@@ -23,14 +26,19 @@ mod mp3;
 mod mp4;
 mod netpbm;
 mod office;
+mod orientation;
+mod policy;
+pub use policy::{Category, Policy};
 mod ogg;
 mod ole;
 mod pdf;
 mod png;
 mod rtf;
 mod sealed;
+mod sevenz;
 mod sqlite;
 mod still;
+mod stl;
 mod tar;
 mod tga;
 mod tiff;
@@ -52,10 +60,14 @@ pub struct Report {
     pub truncated: bool,
     preview: bool,
     parsed_exif: bool,
+    policy: Policy,
+    verifying: bool,
+    orientations: Vec<u8>,
+    pub excluded: bool,
 }
 
 impl Report {
-    fn new(format: &'static str, preview: bool) -> Self {
+    fn new(format: &'static str, preview: bool, policy: Policy, verifying: bool) -> Self {
         Self {
             format,
             blocks: 0,
@@ -63,11 +75,15 @@ impl Report {
             truncated: false,
             preview,
             parsed_exif: false,
+            policy,
+            verifying,
+            orientations: Vec::new(),
+            excluded: false,
         }
     }
 
     fn capturing(&self) -> bool {
-        self.preview && self.rows.len() < MAX_ROWS
+        self.preview && !self.verifying && self.rows.len() < MAX_ROWS
     }
 
     fn row(&mut self, key: &str, value: &str) {
@@ -201,6 +217,9 @@ pub fn sniff(r: &mut (impl Read + Seek)) -> io::Result<Option<&'static str>> {
         }
         return Ok(Some(kind));
     }
+    if stl::binary(r)? {
+        return Ok(Some("STL"));
+    }
     if tga::matches(r)? {
         return Ok(Some("TGA"));
     }
@@ -249,8 +268,12 @@ pub fn detect(bytes: &[u8]) -> Option<&'static str> {
         Some("Ogg")
     } else if bytes.starts_with(b"PK\x03\x04") {
         Some("Zip")
+    } else if sealed::rar(bytes) {
+        Some("RAR")
     } else if bytes.starts_with(b"\xfd7zXZ\0") {
         Some("XZ")
+    } else if sevenz::prefix(bytes) {
+        Some("7z")
     } else if bytes.len() >= 4 && bytes.starts_with(b"BZh") && matches!(bytes[3], b'1'..=b'9') {
         Some("BZ2")
     } else if bytes.starts_with(b"\x28\xb5\x2f\xfd")
@@ -269,10 +292,18 @@ pub fn detect(bytes: &[u8]) -> Option<&'static str> {
         Some("JXL")
     } else if let Some(kind) = woff::prefix(bytes) {
         Some(kind)
+    } else if let Some(kind) = font::kind(bytes) {
+        Some(kind)
+    } else if asf::prefix(bytes) {
+        Some("ASF")
+    } else if djvu::prefix(bytes) {
+        Some("DjVu")
     } else if let Some(kind) = heif::prefix(bytes) {
         Some(kind)
     } else if media::cr3(bytes) {
         Some("CR3")
+    } else if let Some(kind) = sealed::phone(bytes) {
+        Some(kind)
     } else if mp4::prefix(bytes) {
         Some("MP4")
     } else if ole::prefix(bytes) {
@@ -285,6 +316,8 @@ pub fn detect(bytes: &[u8]) -> Option<&'static str> {
         Some(kind)
     } else if let Some(kind) = media::kind(bytes) {
         Some(kind)
+    } else if stl::text(bytes) {
+        Some("STL")
     } else if let Some(kind) = docs::kind(bytes) {
         Some(kind)
     } else if bytes.len() >= 3 && bytes[0] == b'P' && bytes[2].is_ascii_whitespace() {
@@ -309,9 +342,31 @@ pub fn process<R: BufRead + Seek, W: Write + Seek>(
     w: &mut W,
     preview: bool,
 ) -> io::Result<Report> {
+    run(r, w, preview, Policy::default(), false)
+}
+
+pub fn clean_with(
+    r: &mut (impl BufRead + Seek),
+    w: &mut (impl Write + Seek),
+    policy: Policy,
+) -> io::Result<Report> {
+    run(r, w, false, policy, false)
+}
+
+fn run(
+    r: &mut (impl BufRead + Seek),
+    w: &mut (impl Write + Seek),
+    preview: bool,
+    policy: Policy,
+    verifying: bool,
+) -> io::Result<Report> {
     let format = sniff(r)?.ok_or_else(|| invalid("Unsupported format."))?;
     r.rewind()?;
-    let mut info = Report::new(format, preview);
+    let mut info = Report::new(format, preview, policy, verifying);
+    if !policy.includes(format) {
+        info.excluded = true;
+        return Ok(info);
+    }
     match format {
         "JPEG" => jpeg::filter(r, w, &mut info)?,
         "PNG" => png::filter(r, w, &mut info)?,
@@ -366,12 +421,26 @@ pub fn process<R: BufRead + Seek, W: Write + Seek>(
             media::filter(r, w, &mut info)?
         }
         "PS" | "ASS" | "VTT" | "LRC" | "OPML" | "GPX" | "FB2" | "ABW" | "DAE" | "PLY" | "GLTF"
-        | "GLB" | "MOBI" | "Torrent" | "AR" | "CPIO" => docs::filter(r, w, &mut info)?,
+        | "GLB" | "MOBI" | "Torrent" | "AR" | "CPIO" | "KML" | "SRT" => {
+            docs::filter(r, w, &mut info)?
+        }
+        "TTF" | "OTF" => font::filter(r, w, &mut info)?,
+        "ASF" => asf::filter(r, w, &mut info)?,
+        "7z" => sevenz::filter(r, w, &mut info)?,
+        "STL" => stl::filter(r, w, &mut info)?,
+        "DjVu" => djvu::filter(r, w, &mut info)?,
         "KDBX" => {
             sealed::refuse("KeePass databases authenticate their header and cannot be rewritten.")?
         }
         "Flatpak" => {
             sealed::refuse("Flatpak bundles are content-addressed and cannot be rewritten.")?
+        }
+        "RAR" => sealed::refuse("RAR archives checksum their headers and cannot be rewritten.")?,
+        "3GP" => {
+            sealed::refuse("3GP files are refused. Export an MP4 copy if you need one cleaned.")?
+        }
+        "M4V" => {
+            sealed::refuse("M4V files are refused. Export an MP4 copy if you need one cleaned.")?
         }
         _ => unreachable!(),
     }
@@ -385,6 +454,37 @@ pub fn process<R: BufRead + Seek, W: Write + Seek>(
 /// Discard the filtered stream, including any WebP size fixups, during preview.
 /// No output buffer or temporary file is needed.
 pub fn inspect(r: &mut (impl BufRead + Seek)) -> io::Result<Report> {
+    inspect_with(r, Policy::default())
+}
+
+pub fn inspect_with(r: &mut (impl BufRead + Seek), policy: Policy) -> io::Result<Report> {
+    scan(r, policy, false)
+}
+
+/// Reparse the actual bytes on the output descriptor before committing them.
+/// This checks the cleaner's rules, not pixel or document equivalence.
+pub fn verify(r: &mut (impl BufRead + Seek), expected: &Report) -> io::Result<()> {
+    let found = scan(r, expected.policy, true)?;
+    let family = |format: &'static str| match format {
+        // Camera make tags used to detect these TIFF variants may have been erased.
+        "NEF" | "ARW" | "PEF" | "SRW" => "TIFF",
+        _ => format,
+    };
+    require(
+        !found.excluded && family(expected.format) == family(found.format),
+        "Verification failed. The output format changed.",
+    )?;
+    require(
+        found.orientations == expected.orientations,
+        "Verification failed. The retained orientation changed.",
+    )?;
+    require(
+        found.blocks == 0,
+        "Verification failed. Selected metadata remains.",
+    )
+}
+
+fn scan(r: &mut (impl BufRead + Seek), policy: Policy, verifying: bool) -> io::Result<Report> {
     struct Discard;
     impl Write for Discard {
         fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
@@ -399,7 +499,7 @@ pub fn inspect(r: &mut (impl BufRead + Seek)) -> io::Result<Report> {
             Ok(0)
         }
     }
-    process(r, &mut Discard, true)
+    run(r, &mut Discard, true, policy, verifying)
 }
 
 /// A small read-ahead window. Filters that scan text must work when the

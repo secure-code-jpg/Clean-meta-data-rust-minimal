@@ -14,6 +14,7 @@ fn filtered(bytes: &[u8]) -> std::io::Result<(plain_clean::formats::Report, Vec<
 fn stable(bytes: &[u8]) -> (plain_clean::formats::Report, Vec<u8>) {
     let preview = inspect(&mut Cursor::new(bytes)).unwrap();
     let (report, first) = filtered(bytes).unwrap();
+    plain_clean::formats::verify(&mut Cursor::new(&first), &report).unwrap();
     assert_eq!(preview.blocks, report.blocks);
     assert_eq!(preview.format, report.format);
     let (second, again) = filtered(&first).unwrap();
@@ -237,6 +238,9 @@ diff --\x20git a/file.txt b/file.txt
 --- not a header
 +new
 ";
+    let standard = String::from_utf8_lossy(patch).replace("diff -- git ", "diff --git ");
+    let (_, real) = stable(standard.as_bytes());
+    assert_eq!(inspect(&mut Cursor::new(real)).unwrap().format, "Patch");
     let (report, clean) = stable(patch);
     assert_eq!(report.format, "Patch");
     let text = String::from_utf8(clean).unwrap();

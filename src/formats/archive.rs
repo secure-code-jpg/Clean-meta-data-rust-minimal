@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! ZIP timestamps, comments and extra fields. EPUB property elements too.
+//! ZIP timestamps, comments and extra fields.
+//! EPUB, KMZ, 3MF and iWork property text too.
 //! Office packages are handed to the existing Office filter unchanged.
 //! Payloads are rewritten with the same method. Names stay.
 use super::*;
@@ -9,7 +10,8 @@ use std::io::Cursor;
 
 const MAX_MEMBER: u64 = 128 * 1024 * 1024;
 const MAX_OPF: u64 = 1024 * 1024;
-const MAX_OPF_TOTAL: u64 = 8 * MAX_OPF;
+const MAX_PROPERTIES: u64 = 8 * MAX_OPF;
+const MAX_XML: u64 = 2 * 1024 * 1024;
 
 fn bad() -> io::Error {
     invalid("Unsupported or damaged ZIP.")
@@ -244,6 +246,13 @@ fn clean_opf(input: &[u8], info: &mut Report) -> io::Result<Vec<u8>> {
 }
 
 fn classify(names: &[String], mime: Option<&[u8]>) -> &'static str {
+    let lower = |name: &String| name.to_ascii_lowercase();
+    if names
+        .iter()
+        .any(|name| name.eq_ignore_ascii_case("3D/3dmodel.model"))
+    {
+        return "3MF";
+    }
     if names.iter().any(|n| n == "[Content_Types].xml") {
         return "Office";
     }
@@ -254,6 +263,24 @@ fn classify(names: &[String], mime: Option<&[u8]>) -> &'static str {
     }
     if mime.is_some_and(|m| m.starts_with(b"application/epub+zip")) {
         return "EPUB";
+    }
+    if names
+        .iter()
+        .any(|name| lower(name).contains("calculationengine"))
+    {
+        return "Numbers";
+    }
+    if names.iter().any(|name| lower(name).contains("index/slide")) {
+        return "Keynote";
+    }
+    if names
+        .iter()
+        .any(|name| lower(name).contains("index/document.iwa"))
+    {
+        return "Pages";
+    }
+    if names.iter().any(|name| lower(name).ends_with(".kml")) {
+        return "KMZ";
     }
     if names.iter().any(|n| n == "AndroidManifest.xml") {
         return "APK";
@@ -282,7 +309,7 @@ pub(super) fn filter(
     let mut mime = None;
     // Office packages use a separate report. Keep only the bounded
     // preview rows here, never a second copy of every comment.
-    let mut zip_info = Report::new("ZIP", info.preview);
+    let mut zip_info = Report::new("ZIP", info.preview, info.policy, info.verifying);
     if !archive.comment().is_empty() {
         zip_info.block("ZIP comment", archive.comment().len());
         zip_info.text("Comment", archive.comment());
@@ -338,29 +365,50 @@ pub(super) fn filter(
         r.rewind()?;
         return office::filter(r, w, info);
     }
+    if !info.policy.enabled(Category::Other) {
+        info.excluded = true;
+        info.format = kind;
+        r.seek(SeekFrom::End(0))?;
+        return Ok(());
+    }
     *info = zip_info;
     info.format = kind;
-    let mut cleaned_opf = std::collections::HashMap::new();
-    let mut budget = MAX_OPF_TOTAL;
-    if kind == "EPUB" {
-        for (i, name) in names.iter().enumerate() {
-            if !name.to_ascii_lowercase().ends_with(".opf") {
-                continue;
+    let mut rewritten = std::collections::HashMap::new();
+    let mut budget = MAX_PROPERTIES;
+    let cap = if kind == "EPUB" { MAX_OPF } else { MAX_XML };
+    for (i, name) in names.iter().enumerate() {
+        let target = match kind {
+            "EPUB" => name.to_ascii_lowercase().ends_with(".opf"),
+            "KMZ" => name.to_ascii_lowercase().ends_with(".kml"),
+            "3MF" => name.eq_ignore_ascii_case("3D/3dmodel.model"),
+            "Pages" | "Numbers" | "Keynote" => name.to_ascii_lowercase().ends_with(".plist"),
+            _ => false,
+        };
+        if !target {
+            continue;
+        }
+        let file = archive.by_index(i).map_err(|_| bad())?;
+        let size = file.size();
+        require(
+            size <= cap && size <= budget,
+            "Oversized archive properties.",
+        )?;
+        budget -= size;
+        let mut raw = Vec::with_capacity(size as usize);
+        file.take(size + 1).read_to_end(&mut raw)?;
+        require(raw.len() as u64 == size, "ZIP member size mismatch.")?;
+        let before = info.blocks;
+        if kind == "EPUB" {
+            raw = clean_opf(&raw, info)?;
+        } else {
+            match kind {
+                "KMZ" => super::docs::clean_kml(&mut raw, info),
+                "3MF" => super::docs::clean_model(&mut raw, info),
+                _ => super::docs::clean_plist(&mut raw, info),
             }
-            let file = archive.by_index(i).map_err(|_| bad())?;
-            let size = file.size();
-            require(
-                size <= MAX_OPF && size <= budget,
-                "Oversized EPUB properties.",
-            )?;
-            budget -= size;
-            let mut raw = Vec::with_capacity(size as usize);
-            file.take(size + 1).read_to_end(&mut raw)?;
-            require(raw.len() as u64 == size, "Invalid OPF size.")?;
-            let cleaned = clean_opf(&raw, info)?;
-            if !info.preview && cleaned != raw {
-                cleaned_opf.insert(i, cleaned);
-            }
+        }
+        if !info.preview && info.blocks > before {
+            rewritten.insert(i, raw);
         }
     }
     if info.preview || info.blocks == 0 {
@@ -390,7 +438,7 @@ pub(super) fn filter(
             continue;
         }
         writer.start_file(name, options).map_err(|_| bad())?;
-        if let Some(data) = cleaned_opf.get(&i) {
+        if let Some(data) = rewritten.get(&i) {
             writer.write_all(data)?;
         } else if name == "mimetype" && kind == "EPUB" {
             let bytes = mime.as_deref().unwrap_or(b"application/epub+zip");

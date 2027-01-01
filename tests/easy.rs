@@ -30,6 +30,7 @@ fn verify(bytes: &[u8], expected: &[u8]) -> plain_clean::formats::Report {
     let mut peek = Cursor::new(bytes);
     let preview = inspect(&mut peek).unwrap();
     let (report, first) = filtered(bytes).unwrap();
+    plain_clean::formats::verify(&mut Cursor::new(&first), &report).unwrap();
     assert_eq!(first, expected, "payload changed");
     assert_eq!(preview.blocks, report.blocks);
     assert!(report.blocks > 0, "expected metadata in {}", report.format);
@@ -231,4 +232,18 @@ fn tar_clears_owner_fields_and_keeps_the_file_bytes() {
     assert_eq!(second, out);
     file[148] ^= 1;
     assert!(filtered(&file).is_err());
+}
+
+#[test]
+fn overlapping_icon_entries_cannot_exceed_the_total_budget() {
+    let mut icon = vec![0, 0, 1, 0, 0, 1];
+    let offset = 6 + 256 * 16;
+    let len = 32768;
+    for _ in 0..256 {
+        icon.extend_from_slice(&[1, 1, 0, 0, 1, 0, 1, 0]);
+        icon.extend_from_slice(&(len as u32).to_le_bytes());
+        icon.extend_from_slice(&(offset as u32).to_le_bytes());
+    }
+    icon.resize(offset + len, 0);
+    assert!(inspect(&mut Cursor::new(&icon)).is_err());
 }

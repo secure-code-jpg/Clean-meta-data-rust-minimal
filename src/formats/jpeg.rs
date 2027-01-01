@@ -32,6 +32,19 @@ fn app(marker: u8, data: &[u8], w: &mut impl Write, info: &mut Report) -> io::Re
         !data.starts_with(b"MPF\0"),
         "Multi-picture JPEG is unsupported.",
     )?;
+    let group = match marker {
+        0xe1 if data.starts_with(b"Exif\0\0") => Category::Exif,
+        0xe1 if data.starts_with(b"http://ns.adobe.com/") => Category::Xmp,
+        0xed => Category::Xmp,
+        0xfe => Category::Text,
+        0xe2 if data.starts_with(b"ICC_PROFILE\0") => Category::Color,
+        _ => Category::ImageExtras,
+    };
+    if !info.policy.enabled(group) {
+        w.write_all(&[0xff, marker])?;
+        w.write_all(&((data.len() + 2) as u16).to_be_bytes())?;
+        return w.write_all(data);
+    }
     if marker == 0xe0 && data.starts_with(b"JFIF\0") {
         require(data.len() >= 14, "Invalid JPEG file header.")?;
         // Preserve the JFIF color convention. Drop densities and embedded thumbnails.
@@ -50,8 +63,10 @@ fn app(marker: u8, data: &[u8], w: &mut impl Write, info: &mut Report) -> io::Re
         }
         w.write_all(&standard)?;
     } else if marker == 0xe1 && data.starts_with(b"Exif\0\0") {
-        info.block("EXIF", data.len());
-        info.exif(data);
+        if let Some(clean) = orientation::filter(data, data.len(), info)? {
+            w.write_all(b"\xff\xe1\0\x22Exif\0\0")?;
+            w.write_all(&clean)?;
+        }
     } else if marker == 0xe1 && data.starts_with(b"http://ns.adobe.com/") {
         info.block("XMP", data.len());
         if let Some(pos) = data.iter().position(|&b| b == 0) {

@@ -154,7 +154,11 @@ fn walk_ifd(
             nested.push((off, tag == GPS_IFD));
             continue;
         }
-        if !identifying(tag, gps) {
+        let group = match tag {
+            700 | 33723 | 34377 if !gps => Category::Xmp,
+            _ => Category::Exif,
+        };
+        if !identifying(tag, gps) || !info.policy.enabled(group) {
             continue;
         }
         let Some(width) = unit(kind) else {

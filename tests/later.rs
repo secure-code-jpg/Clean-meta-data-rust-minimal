@@ -13,6 +13,7 @@ fn filtered(bytes: &[u8]) -> std::io::Result<(plain_clean::formats::Report, Vec<
 fn stable(bytes: &[u8]) -> (plain_clean::formats::Report, Vec<u8>) {
     let preview = inspect(&mut Cursor::new(bytes)).unwrap();
     let (report, first) = filtered(bytes).unwrap();
+    plain_clean::formats::verify(&mut Cursor::new(&first), &report).unwrap();
     assert_eq!(preview.blocks, report.blocks);
     assert_eq!(preview.format, report.format);
     let (second, again) = filtered(&first).unwrap();
@@ -555,4 +556,24 @@ fn pdf_removes_info_and_xmp_and_keeps_page_text() {
     let (report, clean) = stable(&bytes);
     assert_eq!(report.blocks, 0);
     assert_eq!(clean, bytes);
+}
+
+#[test]
+fn pdf_info_and_catalog_metadata_are_independent() {
+    use plain_clean::formats::{self, Category, Policy};
+    for keep_xmp in [true, false] {
+        let mut policy = Policy::default();
+        policy.set(Category::Xmp, !keep_xmp);
+        policy.set(Category::PdfInfo, keep_xmp);
+        let mut out = Cursor::new(Vec::new());
+        let report =
+            formats::clean_with(&mut Cursor::new(pdf_bytes(true, false)), &mut out, policy)
+                .unwrap();
+        assert_eq!(report.blocks, 1);
+        let bytes = out.into_inner();
+        formats::verify(&mut Cursor::new(&bytes), &report).unwrap();
+        let doc = Document::load_mem(&bytes).unwrap();
+        assert_eq!(doc.trailer.has(b"Info"), !keep_xmp);
+        assert_eq!(doc.catalog().unwrap().has(b"Metadata"), keep_xmp);
+    }
 }
