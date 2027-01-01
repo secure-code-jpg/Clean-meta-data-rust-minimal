@@ -9,6 +9,7 @@ use std::io::Cursor;
 
 const MAX_MEMBER: u64 = 128 * 1024 * 1024;
 const MAX_OPF: u64 = 1024 * 1024;
+const MAX_OPF_TOTAL: u64 = 8 * MAX_OPF;
 
 fn bad() -> io::Error {
     invalid("Unsupported or damaged ZIP.")
@@ -279,11 +280,12 @@ pub(super) fn filter(
     require(count == archive.len(), "Duplicate archive member.")?;
     let mut names = Vec::with_capacity(count);
     let mut mime = None;
-    let mut blocks = Vec::new();
-    let mut texts = Vec::new();
+    // Office packages use a separate report. Keep only the bounded
+    // preview rows here, never a second copy of every comment.
+    let mut zip_info = Report::new("ZIP", info.preview);
     if !archive.comment().is_empty() {
-        blocks.push(("ZIP comment", archive.comment().len()));
-        texts.push(("Comment", archive.comment().to_vec()));
+        zip_info.block("ZIP comment", archive.comment().len());
+        zip_info.text("Comment", archive.comment());
     }
     let mut expanded = 0u64;
     for i in 0..count {
@@ -309,22 +311,22 @@ pub(super) fn filter(
             require(size == 0, "Invalid ZIP directory.")?;
         }
         let time = file.last_modified().unwrap_or_default();
-        let comment = file.comment().to_owned();
+        let comment = file.comment();
         let extra_len = file.extra_data().map(|d| d.len()).unwrap_or(0);
         let extra_any = extra_len > 0 || file.extra_data_fields().next().is_some();
         if time != DateTime::default() {
-            blocks.push(("ZIP time", 4));
+            zip_info.block("ZIP time", 4);
         }
         if !comment.is_empty() {
-            blocks.push(("ZIP entry comment", comment.len()));
-            texts.push(("Entry comment", comment.into_bytes()));
+            zip_info.block("ZIP entry comment", comment.len());
+            zip_info.text("Entry comment", comment.as_bytes());
         }
         if extra_any {
-            blocks.push(("ZIP extra field", extra_len.max(1)));
+            zip_info.block("ZIP extra field", extra_len.max(1));
         }
         if !file.is_dir() && name == "mimetype" && size <= 64 {
-            let mut buf = Vec::new();
-            io::copy(&mut file, &mut buf).map_err(|_| bad())?;
+            let mut buf = Vec::with_capacity(size as usize);
+            (&mut file).take(size + 1).read_to_end(&mut buf)?;
             require(buf.len() as u64 == size, "ZIP member size mismatch.")?;
             mime = Some(buf);
         }
@@ -336,39 +338,39 @@ pub(super) fn filter(
         r.rewind()?;
         return office::filter(r, w, info);
     }
+    *info = zip_info;
     info.format = kind;
-    let mut dirty = !blocks.is_empty();
-    let mut cleaned_opf = Vec::new();
+    let mut cleaned_opf = std::collections::HashMap::new();
+    let mut budget = MAX_OPF_TOTAL;
     if kind == "EPUB" {
         for (i, name) in names.iter().enumerate() {
             if !name.to_ascii_lowercase().ends_with(".opf") {
                 continue;
             }
             let file = archive.by_index(i).map_err(|_| bad())?;
-            let mut raw = Vec::new();
-            io::copy(&mut file.take(MAX_OPF + 1), &mut raw)?;
-            require(raw.len() as u64 <= MAX_OPF, "OPF is too large.")?;
+            let size = file.size();
+            require(
+                size <= MAX_OPF && size <= budget,
+                "Oversized EPUB properties.",
+            )?;
+            budget -= size;
+            let mut raw = Vec::with_capacity(size as usize);
+            file.take(size + 1).read_to_end(&mut raw)?;
+            require(raw.len() as u64 == size, "Invalid OPF size.")?;
             let cleaned = clean_opf(&raw, info)?;
-            if cleaned != raw {
-                dirty = true;
+            if !info.preview && cleaned != raw {
+                cleaned_opf.insert(i, cleaned);
             }
-            cleaned_opf.push((name.clone(), cleaned));
         }
     }
-    if !dirty {
+    if info.preview || info.blocks == 0 {
         drop(archive);
-        r.rewind()?;
-        io::copy(r, w)?;
-        return Ok(());
-    }
-    for (key, len) in &blocks {
-        info.block(key, *len);
-    }
-    for (key, value) in &texts {
-        info.text(key, value);
-    }
-    if info.preview {
-        r.seek(SeekFrom::End(0))?;
+        if info.preview {
+            r.seek(SeekFrom::End(0))?;
+        } else {
+            r.rewind()?;
+            io::copy(r, w)?;
+        }
         return Ok(());
     }
     let epoch = DateTime::default();
@@ -376,7 +378,7 @@ pub(super) fn filter(
     writer.set_comment("").map_err(|_| bad())?;
     for (i, name) in names.iter().enumerate() {
         let mut file = archive.by_index(i).map_err(|_| bad())?;
-        let name = name.clone();
+        let name = name.as_str();
         let mut options = SimpleFileOptions::default()
             .compression_method(file.compression())
             .last_modified_time(epoch);
@@ -384,18 +386,19 @@ pub(super) fn filter(
             options = options.unix_permissions(mode & 0o777);
         }
         if file.is_dir() {
-            writer.add_directory(&name, options).map_err(|_| bad())?;
+            writer.add_directory(name, options).map_err(|_| bad())?;
             continue;
         }
-        writer.start_file(&name, options).map_err(|_| bad())?;
-        if let Some((_, data)) = cleaned_opf.iter().find(|(n, _)| n == &name) {
+        writer.start_file(name, options).map_err(|_| bad())?;
+        if let Some(data) = cleaned_opf.get(&i) {
             writer.write_all(data)?;
         } else if name == "mimetype" && kind == "EPUB" {
             let bytes = mime.as_deref().unwrap_or(b"application/epub+zip");
             writer.write_all(bytes)?;
         } else {
-            let copied = io::copy(&mut (&mut file).take(MAX_MEMBER + 1), &mut writer)?;
-            require(copied == file.size(), "ZIP member size mismatch.")?;
+            let size = file.size();
+            let copied = io::copy(&mut (&mut file).take(size + 1), &mut writer)?;
+            require(copied == size, "ZIP member size mismatch.")?;
         }
     }
     writer.finish().map_err(|_| bad())?;

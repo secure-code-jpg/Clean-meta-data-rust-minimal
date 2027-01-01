@@ -412,3 +412,20 @@ fn folder_scan_accepts_named_archives_and_other_signatures() {
     assert_eq!(names, vec!["book.epub", "data.bin", "note.zip"]);
     assert!(skipped >= 1);
 }
+
+#[test]
+fn epub_property_budget_applies_across_entries() {
+    use zip::{write::SimpleFileOptions, CompressionMethod, ZipWriter};
+    let mut zip = ZipWriter::new(Cursor::new(Vec::new()));
+    let opts = SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
+    zip.start_file("mimetype", opts).unwrap();
+    zip.write_all(b"application/epub+zip").unwrap();
+    let chunk = vec![b' '; 1024 * 1024];
+    for n in 0..9 {
+        zip.start_file(format!("part{n}.opf"), opts).unwrap();
+        zip.write_all(&chunk).unwrap();
+    }
+    let bytes = zip.finish().unwrap().into_inner();
+    assert!(inspect(&mut Cursor::new(&bytes)).is_err());
+    assert!(filtered(&bytes).is_err());
+}

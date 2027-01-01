@@ -319,7 +319,7 @@ fn matroska_and_webm_blank_tags_and_keep_clusters() {
     let raw = matroska(b"matroska", &info_body);
     let (_, clean) = stable(&raw);
     let spaced = em(&[0x7B, 0xA9], b"      ");
-    let expect = crc32fast::hash(&spaced).to_be_bytes();
+    let expect = crc32fast::hash(&spaced).to_le_bytes();
     let at = clean.windows(2).position(|w| w == [0xBF, 0x84]).unwrap();
     assert_eq!(&clean[at + 2..at + 6], &expect);
 }
@@ -352,6 +352,7 @@ fn heif(brand: &[u8; 4], bad_count: bool) -> Vec<u8> {
     for id in [1u16, 2] {
         iloc_body.extend_from_slice(&id.to_be_bytes());
         iloc_body.extend_from_slice(&0u16.to_be_bytes());
+        iloc_body.extend_from_slice(&0u16.to_be_bytes()); // data_reference_index
         iloc_body.extend_from_slice(&1u16.to_be_bytes());
         iloc_body.extend_from_slice(&0u32.to_be_bytes());
         iloc_body.extend_from_slice(&9u32.to_be_bytes());
@@ -373,8 +374,8 @@ fn heif(brand: &[u8; 4], bad_count: bool) -> Vec<u8> {
         b"mdat",
         &[image.as_slice(), exif.as_slice()].concat(),
     ));
-    raw[iloc_at + 22..iloc_at + 26].copy_from_slice(&(image_at as u32).to_be_bytes());
-    raw[iloc_at + 36..iloc_at + 40]
+    raw[iloc_at + 24..iloc_at + 28].copy_from_slice(&(image_at as u32).to_be_bytes());
+    raw[iloc_at + 40..iloc_at + 44]
         .copy_from_slice(&((image_at + image.len()) as u32).to_be_bytes());
     raw
 }
@@ -398,6 +399,77 @@ fn heic_zeros_exif_item_and_keeps_the_image() {
     assert_eq!(report.format, "AVIF");
     assert_eq!(report.blocks, 0);
     assert_eq!(clean, avif);
+}
+
+#[test]
+fn heif_checks_item_references_and_protects_image_ranges() {
+    let raw = heif(b"avif", false);
+    let base = raw.windows(4).position(|w| w == b"iloc").unwrap() - 4;
+    let image = raw.windows(9).position(|w| w == b"IMAGE!!!!").unwrap() as u32;
+    let (_, clean) = stable(&raw);
+    assert!(clean.windows(9).any(|w| w == b"IMAGE!!!!"));
+    assert!(!clean.windows(9).any(|w| w == b"EXIFDATA!"));
+    for at in [0, image - 1, image, image + 4, image + 10, u32::MAX] {
+        let mut bad = raw.clone();
+        bad[base + 40..base + 44].copy_from_slice(&at.to_be_bytes());
+        assert!(inspect(&mut Cursor::new(&bad)).is_err());
+        assert!(filtered(&bad).is_err());
+    }
+    let mut external = raw.clone();
+    external[base + 37] = 1;
+    assert!(filtered(&external).is_err());
+    let mut duplicate = raw;
+    duplicate[base + 33] = 1;
+    assert!(filtered(&duplicate).is_err());
+}
+
+#[test]
+fn heif_location_versions_and_inline_data() {
+    for version in [0, 1, 2] {
+        let mut info = 2u16.to_be_bytes().to_vec();
+        info.extend(infe(1, b"hvc1"));
+        info.extend(infe(2, b"Exif"));
+        let mut loc = vec![0x44, 0];
+        let id = |n: u32| {
+            if version < 2 {
+                (n as u16).to_be_bytes().to_vec()
+            } else {
+                n.to_be_bytes().to_vec()
+            }
+        };
+        loc.extend(id(2));
+        let mut file = be_box(b"ftyp", b"heic\0\0\0\0mif1");
+        let base = file.len() as u32 + 8;
+        file.extend(be_box(b"mdat", b"IMAGEsecret"));
+        for n in [1, 2] {
+            loc.extend(id(n));
+            let inline = n == 2 && version != 0;
+            if version != 0 {
+                loc.extend(u16::from(inline).to_be_bytes());
+            }
+            loc.extend([0, 0, 0, 1]);
+            let offset = if inline {
+                0
+            } else if n == 1 {
+                base
+            } else {
+                base + 5
+            };
+            loc.extend(offset.to_be_bytes());
+            loc.extend((if n == 1 { 5u32 } else { 6u32 }).to_be_bytes());
+        }
+        let mut children = full_box(b"iinf", 0, &info);
+        children.extend(full_box(b"iloc", version, &loc));
+        if version != 0 {
+            children.extend(be_box(b"idat", b"secret"));
+        }
+        file.extend(full_box(b"meta", 0, &children));
+        let (report, clean) = stable(&file);
+        assert_eq!(report.blocks, 1);
+        let count = clean.windows(6).filter(|w| *w == b"secret").count();
+        assert_eq!(count, usize::from(version != 0));
+        assert!(clean.windows(5).any(|w| w == b"IMAGE"));
+    }
 }
 
 fn pdf_bytes(author: bool, signed: bool) -> Vec<u8> {
@@ -437,7 +509,7 @@ fn pdf_bytes(author: bool, signed: bool) -> Vec<u8> {
             "Author" => Object::string_literal("Secret"),
             "Creator" => Object::string_literal("Creator"),
             "Producer" => Object::string_literal("Producer"),
-            "Title" => Object::string_literal("Title"),
+            "Title" => Object::string_literal(vec![0xfe, 0xff, 0, 84, 0, 0xe9]),
         });
         doc.trailer.set("Info", info_id);
     }
@@ -458,6 +530,7 @@ fn pdf_removes_info_and_xmp_and_keeps_page_text() {
     assert!(raw.windows(6).any(|w| w == b"Secret"));
     let (report, clean) = stable(&raw);
     assert_eq!(report.format, "PDF");
+    assert!(report.rows.iter().any(|(k, v)| k == "Title" && v == "Té"));
     assert!(report.blocks >= 2);
     assert!(clean.windows(5).any(|w| w == b"Hello"));
     assert!(!clean.windows(6).any(|w| w == b"Secret"));

@@ -1,8 +1,8 @@
 # Verification
 
-GitHub Actions is the build and test environment. The workflow checks the manifest, license, lockfile, source formatting, all Rust targets and Clippy. A separate job builds an x86_64 Flatpak from the locked crates, installs it, checks its permissions and launches its exported desktop entry with two synthetic files through GIO under Sway on a headless Wayland output. The runner checks the screenshot for the two-file count, the selected filename and the previewed camera comment using Tesseract. It also checks that the original file hashes are unchanged. Tesseract runs only on GitHub and is excluded from the Flatpak. Its artifact includes the bundle, checksum, permissions and startup screenshot on success. The idle sample, when available, covers a short period on a CI runner.
+GitHub Actions is the build and test environment. The workflow checks the manifest, license, lockfile, source formatting, all Rust targets and Clippy. A separate job builds an x86_64 Flatpak from the locked crates, installs it, checks its permissions and launches its exported desktop entry with two synthetic files through GIO under Sway on a headless Wayland output. The runner checks the screenshot for the two-file count, the selected filename and the previewed camera comment using Tesseract. It also checks that the original file hashes are unchanged. Tesseract runs only on GitHub and is excluded from the Flatpak. The build ZIP contains just the Flatpak. Published releases offer the checksum as a separate download. The idle sample, when available, covers a short period on a CI runner.
 
-The [fixture directory](../tests/fixtures) stores tiny hex-encoded images and silent FLAC, MP3, Opus and Vorbis clips. The tests insert synthetic tags, compare the filtered bytes with the expected payload and verify a second cleaning pass changes nothing. The filesystem tests use disposable directories. The Office tests construct synthetic packages for all six types, compare retained content, and reject risky entries. They do not validate rendering in desktop office suites.
+The [fixture directory](../tests/fixtures) stores tiny hex-encoded images and silent FLAC, MP3, Opus and Vorbis clips. The tests insert synthetic tags, compare the filtered bytes with the expected payload and verify a second cleaning pass changes nothing. The filesystem tests use disposable directories. The Office tests construct synthetic packages for all supported document, template and slideshow types, compare retained content, and reject risky entries. They do not validate rendering in desktop office suites.
 
 The integration tests start the same preview worker as the app using synthetic files and check that an input changed after discovery is rejected. An isolated test process installs the syscall filter and checks that opening a path and creating a socket fail. Other tests cover malformed and excessive replies, cancellation, skipped entries, deduplication and unchanged replacements. The Flatpak check verifies the worker under the installed sandbox.
 
@@ -24,3 +24,10 @@ Use only disposable copies. Test on a Wayland desktop with a working file choose
 6. Check that a missing portal causes a clear error. Confirm no direct file browser opens. Repeat the flow with GNOME and KDE backends.
 
 Headless startup does not exercise a human granting or denying a portal request. Record backend and portal versions when reporting problems.
+
+## Document templates and media
+
+- Use an artificial OTT, OTS, OTP, OTG, DOTX, XLTX, POTX or PPSX with an author property. Save a copy, check that its type is unchanged, and reopen it in the authoring application. Check the styles and slide show behavior as applicable.
+- Compare the decoded image before and after saving synthetic HEIC and AVIF files. Check a second pass for zero targeted blocks. The cleaner must refuse items that share bytes with metadata.
+- Select a GPX file and confirm that **What stays** mentions coordinates. Inspect a template next and check that the note changes to describe document revisions.
+- For the measured preview read count, run the GitHub test named `preview_skips_media_and_still_finds_metadata_after_it` with output enabled. The fixture uses a 4 KiB buffer and a 4 MiB audio payload. The test measures bytes read. It does not measure elapsed time.

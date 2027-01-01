@@ -194,7 +194,8 @@ fn accepted(kind: &str, name: &OsStr) -> bool {
     let extensions: &[&str] = match kind {
         "Zip" => &[
             "docx", "xlsx", "pptx", "odt", "ods", "odp", "odg", "odf", "odc", "odi", "odm", "zip",
-            "jar", "apk", "cbz", "cbr", "epub",
+            "jar", "apk", "cbz", "cbr", "epub", "dotx", "xltx", "potx", "ppsx", "ott", "ots",
+            "otp", "otg",
         ],
         "OLE" => &["doc", "xls", "ppt", "dot", "xlt", "pot"],
         "TXT" => &["txt"],

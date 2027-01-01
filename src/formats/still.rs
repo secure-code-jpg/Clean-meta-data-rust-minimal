@@ -91,8 +91,9 @@ fn apply(
     w: &mut impl Write,
     size: u64,
     mut edits: Vec<Edit>,
+    preview: bool,
 ) -> io::Result<()> {
-    edits.sort_by_key(|edit| edit.at);
+    edits.sort_unstable_by_key(|edit| edit.at);
     let mut pos = 0u64;
     let mut buf = [0u8; 8192];
     for edit in &edits {
@@ -100,6 +101,10 @@ fn apply(
             edit.at >= pos && edit.at + edit.len <= size,
             "Overlapping edit.",
         )?;
+        if preview {
+            pos = edit.at + edit.len;
+            continue;
+        }
         copy_span(r, w, pos, edit.at, &mut buf)?;
         if edit.data.is_empty() {
             let fill = [edit.fill; 8192];
@@ -114,6 +119,10 @@ fn apply(
             w.write_all(&edit.data)?;
         }
         pos = edit.at + edit.len;
+    }
+    if preview {
+        r.seek(SeekFrom::End(0))?;
+        return Ok(());
     }
     copy_span(r, w, pos, size, &mut buf)
 }
@@ -227,7 +236,7 @@ fn image_resources(
         at = data_at + padded;
     }
     require(at == resources.len(), "Truncated Photoshop resource.")?;
-    apply(r, w, size, edits)
+    apply(r, w, size, edits, info.preview)
 }
 
 fn metadata_resource(id: u16) -> bool {
@@ -275,7 +284,7 @@ fn xcf(r: &mut (impl BufRead + Seek), w: &mut impl Write, info: &mut Report) -> 
         }
         pos += 8 + len;
     }
-    apply(r, w, size, edits)
+    apply(r, w, size, edits, info.preview)
 }
 
 fn hdr(r: &mut (impl BufRead + Seek), w: &mut impl Write, info: &mut Report) -> io::Result<()> {
@@ -405,50 +414,16 @@ fn jp2(r: &mut (impl BufRead + Seek), w: &mut impl Write, info: &mut Report) -> 
     let mut edits = Vec::new();
     let mut pos = 0u64;
     let mut boxes = 0usize;
-    while pos + 8 <= size {
+    while pos < size {
         boxes += 1;
         require(boxes <= 100_000, "Too many JPEG 2000 boxes.")?;
-        let mut head = [0u8; 8];
-        read_at(r, pos, &mut head)?;
-        let small = u32::from_be_bytes([head[0], head[1], head[2], head[3]]);
-        let kind = [head[4], head[5], head[6], head[7]];
-        let (len, header) = if small == 1 {
-            require(pos + 16 <= size, "Truncated JPEG 2000 box.")?;
-            let mut wide = [0u8; 8];
-            read_at(r, pos + 8, &mut wide)?;
-            (u64::from_be_bytes(wide), 16u64)
-        } else if small == 0 {
-            (size - pos, 8)
-        } else {
-            (u64::from(small), 8)
-        };
-        require(
-            len >= header && pos + len <= size,
-            "Truncated JPEG 2000 box.",
-        )?;
-        if &kind == b"xml " || &kind == b"uuid" {
-            let payload = pos + header;
-            let plen = len - header;
-            if plen > 0 && !range_zero(r, payload, plen)? {
-                edits.push(Edit {
-                    at: pos + 4,
-                    len: 4,
-                    fill: 0,
-                    data: b"free".to_vec(),
-                });
-                edits.push(Edit {
-                    at: payload,
-                    len: plen,
-                    fill: 0,
-                    data: Vec::new(),
-                });
-                info.block("JPEG 2000 metadata", len as usize);
-            }
+        let head = boxes::Header::read(r, pos, size)?;
+        if matches!(&head.kind, b"xml " | b"uuid") {
+            head.clear(&mut edits, info, "JPEG 2000 metadata");
         }
-        pos += len;
+        pos = head.end;
     }
-    require(pos == size, "Truncated JPEG 2000 box.")?;
-    apply(r, w, size, edits)
+    boxes::apply(r, w, size, edits, info.preview)
 }
 
 fn range_zero(r: &mut (impl Read + Seek), at: u64, mut len: u64) -> io::Result<bool> {
@@ -533,7 +508,10 @@ fn iff(r: &mut (impl BufRead + Seek), w: &mut impl Write, info: &mut Report) -> 
     info.format = label;
     let mut edits = Vec::new();
     let mut pos = 12u64;
+    let mut count = 0;
     while pos + 8 <= size {
+        count += 1;
+        require(count <= MAX_BLOCKS, "Too many IFF chunks.")?;
         let mut chunk = [0u8; 8];
         read_at(r, pos, &mut chunk)?;
         let id = [chunk[0], chunk[1], chunk[2], chunk[3]];
@@ -563,7 +541,7 @@ fn iff(r: &mut (impl BufRead + Seek), w: &mut impl Write, info: &mut Report) -> 
         pos += 8 + len + (len & 1);
     }
     require(pos == size || pos + 1 == size, "Truncated IFF chunk.")?;
-    apply(r, w, size, edits)
+    apply(r, w, size, edits, info.preview)
 }
 
 fn raf(r: &mut (impl BufRead + Seek), w: &mut impl Write, info: &mut Report) -> io::Result<()> {
@@ -596,7 +574,7 @@ fn raf(r: &mut (impl BufRead + Seek), w: &mut impl Write, info: &mut Report) -> 
             }
         }
     }
-    apply(r, w, size, edits)
+    apply(r, w, size, edits, info.preview)
 }
 
 fn jpeg_apps(
@@ -608,7 +586,10 @@ fn jpeg_apps(
 ) -> io::Result<()> {
     let end = start + len;
     let mut pos = start + 2;
+    let mut count = 0;
     while pos + 4 <= end {
+        count += 1;
+        require(count <= MAX_BLOCKS, "Too many RAF segments.")?;
         let mut mark = [0u8; 4];
         read_at(r, pos, &mut mark)?;
         if mark[0] != 0xff {

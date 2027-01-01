@@ -535,7 +535,7 @@ fn package(kind: &str, extra: Option<&str>) -> Vec<u8> {
         zip.write_all(data.as_bytes()).unwrap();
     };
     let properties = r#"<properties><author>PERSONAL_TAG</author></properties>"#;
-    if kind.starts_with("OD") {
+    if kind.starts_with('O') {
         let suffix = match kind {
             "ODT" => "text",
             "ODS" => "spreadsheet",
@@ -545,6 +545,10 @@ fn package(kind: &str, extra: Option<&str>) -> Vec<u8> {
             "ODC" => "chart",
             "ODI" => "image",
             "ODM" => "text-master",
+            "OTT" => "text-template",
+            "OTS" => "spreadsheet-template",
+            "OTP" => "presentation-template",
+            "OTG" => "graphics-template",
             _ => "presentation",
         };
         add(
@@ -562,16 +566,30 @@ fn package(kind: &str, extra: Option<&str>) -> Vec<u8> {
         add("content.xml", "<document>preserved</document>");
         add("meta.xml", properties);
     } else {
-        add("[Content_Types].xml", "<Types/>");
-        add("_rels/.rels", "<Relationships/>");
+        let (part, suffix) = match kind {
+            "DOCX" => ("word/document.xml", "wordprocessingml.document"),
+            "DOTX" => ("word/document.xml", "wordprocessingml.template"),
+            "XLSX" => ("xl/workbook.xml", "spreadsheetml.sheet"),
+            "XLTX" => ("xl/workbook.xml", "spreadsheetml.template"),
+            "PPTX" => ("ppt/presentation.xml", "presentationml.presentation"),
+            "POTX" => ("ppt/presentation.xml", "presentationml.template"),
+            "PPSX" => ("ppt/presentation.xml", "presentationml.slideshow"),
+            _ => panic!("unknown test package"),
+        };
+        let mime = format!("application/vnd.openxmlformats-officedocument.{suffix}.main+xml");
+        let types =
+            format!(r#"<Types><Override PartName="/{part}" ContentType="{mime}"/></Types>"#);
+        let invalid = r#"<Types><Override PartName="/word/document.xml" ContentType="application/vnd.ms-word.document.macroEnabled.main+xml"/></Types>"#;
         add(
-            match kind {
-                "DOCX" => "word/document.xml",
-                "XLSX" => "xl/workbook.xml",
-                _ => "ppt/presentation.xml",
+            "[Content_Types].xml",
+            if extra == Some("macro") {
+                invalid
+            } else {
+                &types
             },
-            "<document>preserved</document>",
         );
+        add("_rels/.rels", "<Relationships/>");
+        add(part, "<document>preserved</document>");
         for file in [
             "docProps/core.xml",
             "docProps/app.xml",
@@ -590,7 +608,8 @@ fn package(kind: &str, extra: Option<&str>) -> Vec<u8> {
 fn all_office_properties_cleaned_without_changing_content() {
     use std::io::Read;
     for kind in [
-        "DOCX", "XLSX", "PPTX", "ODT", "ODS", "ODP", "ODG", "ODF", "ODC", "ODI", "ODM",
+        "DOCX", "XLSX", "PPTX", "ODT", "ODS", "ODP", "ODG", "ODF", "ODC", "ODI", "ODM", "OTT",
+        "OTS", "OTP", "OTG", "DOTX", "XLTX", "POTX", "PPSX",
     ] {
         let data = package(kind, None);
         let preview = plain_clean::formats::inspect(&mut Cursor::new(&data)).unwrap();
@@ -600,7 +619,7 @@ fn all_office_properties_cleaned_without_changing_content() {
             .any(|(k, v)| k == "author" && v == "PERSONAL_TAG"));
         let (info, clean) = filtered(&data).unwrap();
         assert_eq!(info.format, kind);
-        assert_eq!(info.blocks, if kind.starts_with("OD") { 1 } else { 3 });
+        assert_eq!(info.blocks, if kind.starts_with('O') { 1 } else { 3 });
         let mut archive = zip::ZipArchive::new(Cursor::new(&clean)).unwrap();
         let mut preserved = false;
         for i in 0..archive.len() {
@@ -611,9 +630,24 @@ fn all_office_properties_cleaned_without_changing_content() {
         }
         assert!(preserved);
         let (second, again) = filtered(&clean).unwrap();
+        assert_eq!(second.format, kind);
         assert_eq!(second.blocks, 0);
         assert_eq!(again, clean);
     }
+}
+
+#[test]
+fn discover_templates_and_slideshows_with_mixed_case_extensions() {
+    let temp = Temp::new();
+    for kind in ["OTT", "OTS", "OTP", "OTG", "DOTX", "XLTX", "POTX", "PPSX"] {
+        let file = temp.0.join(format!("template.{kind}"));
+        fs::write(&file, package(kind, None)).unwrap();
+        let report = preview(&pick(&file), &AtomicBool::new(false)).unwrap();
+        assert_eq!(report.format, kind);
+        assert!(report.blocks > 0);
+    }
+    assert!(filtered(&package("POTX", Some("ppt/vbaProject.bin"))).is_err());
+    assert!(filtered(&package("OTS", Some("encrypted"))).is_err());
 }
 
 #[test]
@@ -626,6 +660,7 @@ fn risky_packages_are_rejected() {
         assert!(filtered(&package("DOCX", Some(name))).is_err());
     }
     assert!(filtered(&package("ODT", Some("encrypted"))).is_err());
+    assert!(filtered(&package("DOTX", Some("macro"))).is_err());
     let mut truncated = package("XLSX", None);
     truncated.pop();
     assert!(filtered(&truncated).is_err());

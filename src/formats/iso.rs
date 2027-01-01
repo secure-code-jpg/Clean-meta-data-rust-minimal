@@ -107,7 +107,11 @@ pub(super) fn filter(
         }
     }
     require(saw, "ISO volume descriptor is missing.")?;
-    edits.sort_by_key(|edit| edit.at);
+    if info.preview {
+        r.seek(SeekFrom::End(0))?;
+        return Ok(());
+    }
+    edits.sort_unstable_by_key(|edit| edit.at);
     let mut pos = 0u64;
     let mut buf = [0u8; 8192];
     for edit in &edits {

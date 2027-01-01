@@ -1,5 +1,13 @@
 # plain-clean progress
 
+## Format review
+
+- Added OpenDocument templates (OTT, OTS, OTP, OTG), Office templates (DOTX, XLTX, POTX) and PowerPoint slide shows (PPSX). Recognition uses package declarations. M4B audiobooks have their own label.
+- Added format-specific **What stays** notes and bounded UTF-16BE PDF text previews.
+- Shared the box size checks and fixed-size edits across media formats. Preview skips untouched payloads. HEIC and AVIF readers check local data references and ranges before clearing metadata. Matroska and WebM checksums use little-endian storage.
+- Capped EPUB property processing and removed duplicate comment buffers. No new dependencies or permissions.
+- Regression tests cover synthetic containers and Office packages. Real-device photo and Office application compatibility checks are still pending.
+
 ## Implemented
 
 - Dark-only Rust and egui window with a virtualized file list, a current metadata sidebar and cancellable work.
@@ -15,7 +23,7 @@
 
 ## Verification
 
-See [Linux checks](https://github.com/secure-code-jpg/Clean-meta-data-rust-minimal/actions/workflows/check.yml) for results by revision. The workflows run on GitHub. Manual desktop portal checks are tracked in [the verification guide](docs/TESTING.md).
+See [Build Flatpak](https://github.com/secure-code-jpg/Clean-meta-data-rust-minimal/actions/workflows/check.yml) for results by revision. The workflows run on GitHub. Manual desktop portal checks are tracked in [the verification guide](docs/TESTING.md).
 
 ## Remaining coverage
 

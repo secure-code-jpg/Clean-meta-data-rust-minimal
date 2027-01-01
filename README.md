@@ -25,7 +25,7 @@ Select one or more supported files, right-click and choose **Open With → plain
 ## Clean a file or folder
 
 1. Select **Open files** for one or more files, or **Open folder** to scan visible files recursively. Each new selection replaces the list. The scan checks signatures and, for ZIP-based files, the filename extension. It skips unsupported entries, hidden descendants and symlinks.
-2. Select a row. **Current metadata** shows the source size, removable blocks and readable fields. Binary or compressed fields may show only their type and size. **Remove selected** drops a row from the list without deleting the file.
+2. Select a row. **Current metadata** shows the source size, removable blocks and readable fields. Binary or compressed fields may show only their type and size. For some formats, **What stays** explains which details can remain after cleaning, such as GPS tracks or document revisions. **Remove selected** drops a row from the list without deleting the file.
 3. **Save clean copies** opens another portal. Pick a fresh filename for one file or an output folder for a batch. Batch copies preserve relative subfolders and add `-clean`, then a number if needed. Existing files are never overwritten in this mode.
 4. Alternatively, **Replace originals** asks for confirmation and affects every listed file. Keep backups. A read-only grant, a hard link or a portal that cannot rename a temporary sibling can prevent replacement. Use copies in that case.
 
@@ -33,7 +33,7 @@ Cancel stops pending work. Completed files stay saved. Select a failed row for d
 
 ## Coverage
 
-The app recognizes these 126 formats. Unsupported variants can appear in the list and will return an error when inspected or cleaned.
+The table lists what each cleaner removes and what it preserves. Some entries are recognized only so the app can explain why it cannot clean them. Unsupported variants can appear in the list and return an error when inspected or cleaned.
 
 | Input | Removed | Preserved or declined |
 | --- | --- | --- |
@@ -48,8 +48,8 @@ The app recognizes these 126 formats. Unsupported variants can appear in the lis
 | AIFF, AIFC | Name, author, copyright, comments, annotations, application and ID3 chunks | Keeps the sound data, format, markers and loop information. |
 | MP3 | Leading ID3v2 tags, trailing ID3v1 and APE tags | Checks each MPEG Layer III frame. Rejects unrecognized trailers and free-format streams. |
 | Ogg Opus, Ogg Vorbis | Vendor, comments and pictures in the comment packet | Uses empty fields and zero padding to preserve page offsets. Checks page CRCs. Rejects chained and multiplexed streams. |
-| DOCX, XLSX, PPTX | Standard core, app and custom properties in `docProps/` | Preserves other package contents. Resets ZIP entry timestamps when repacking. |
-| ODT, ODS, ODP, ODG, ODF, ODC, ODI, ODM | Properties in `meta.xml` | Preserves the document content, styles and embedded objects. |
+| DOCX, XLSX, PPTX, DOTX, XLTX, POTX, PPSX | Standard core, app and custom properties in `docProps/` | Preserves other package contents. Resets ZIP entry timestamps when repacking. |
+| ODT, ODS, ODP, ODG, ODF, ODC, ODI, ODM, OTT, OTS, OTP, OTG | Properties in `meta.xml` | Preserves the document content, styles and embedded objects. |
 | BMP | Resolution fields, an embedded ICC profile that does not overlap the pixels, and trailing bytes | Uncompressed and bitfield bitmaps only. Pixels are copied. |
 | ICO, CUR | Metadata chunks inside embedded PNG images | Rebuilds the directory when a PNG shrinks. Bitmap images inside the icon are copied. |
 | TGA | Image identifier, extension area, developer data and footer pointers | Requires a Truevision footer. Keeps the image, colormap and footer signature. |
@@ -70,7 +70,7 @@ The app recognizes these 126 formats. Unsupported variants can appear in the lis
 | JAR, APK, CBZ | ZIP comments, extra fields and modification times | Does not edit manifests or `ComicInfo.xml`. A `.cbr` file that is a ZIP is cleaned the same way. RAR is declined. |
 | bzip2, xz | None. These streams have no filename or time field | The header is checked and the compressed bytes are copied. They are not decompressed. |
 | Zstd | Skippable frames | Compressed frames are copied without decompression. |
-| MP4, MOV, M4A | `udta`, `meta` and XMP `uuid` boxes, plus creation and modification times | Boxes become `free` so sample offsets stay valid. Protected `M4P` is refused. Samples are not decoded. |
+| MP4, MOV, M4A, M4B | `udta`, `meta` and XMP `uuid` boxes, plus creation and modification times | Boxes become `free` so sample offsets stay valid. Protected `M4P` is refused. Audio and video samples stay encoded. Chapter markers stored in user data may be lost. |
 | PDF | Document info and catalog XMP | Rewrites the file. Encrypted and signed PDFs are refused. Page content stays. |
 | TIFF, DNG | Identifying tags, GPS and selected EXIF values | Tag entries and pixel offsets stay. BigTIFF is refused. |
 | CR2, NEF, ARW, ORF, RW2, PEF, SRW | The same identifying TIFF values | Pixel offsets stay. The camera label remains when the brand bytes are not one of those values. |
@@ -105,8 +105,8 @@ The app recognizes these 126 formats. Unsupported variants can appear in the lis
 | ar, Debian binary package | Owner, group and modification time | Member bytes stay. |
 | CPIO | User, group and modification time | File bytes stay. newc and odc only. |
 | JPEG XL | Exif, XML and JUMBF boxes, including brob-wrapped copies | Codestream boxes stay at the same offsets. Raw codestreams are copied. |
-| HEIC, AVIF | EXIF, XMP and XML items, plus `udta` and XMP boxes | The `meta` box and image items stay. Malformed item locations are refused. |
-| MKV, WebM | Titles, writing tools, tags, attachment names and covers, chapter names and dates | Clusters are copied. A parent CRC-32 is recomputed when its contents change. |
+| HEIC, AVIF | EXIF, XMP and XML items, plus `udta` and XMP boxes | The `meta` box and image items stay. Refuses external item references and metadata that overlaps other items or falls outside media data. |
+| MKV, WebM | Titles, writing tools, tags, attachment names and covers, chapter names and dates | Clusters are copied. A leading parent CRC-32 is recomputed in little-endian order when its contents change. |
 | AAC | Leading ID3 and trailing ID3v1 or APE tags | ADTS frames are copied. |
 | WOFF | Copyright, designer and similar name IDs, plus metadata and private blocks | Family, subfamily and the other font tables stay. |
 | WOFF2 | Metadata and private blocks | Name tables stay compressed and are not rewritten. |
@@ -126,7 +126,7 @@ No image or audio re-encoding. Stripping EXIF orientation and ICC profiles can c
 
 ## Implementation
 
-One background job handles portal dialogs and streaming I/O. It wakes the UI when it finishes. Progress is sampled at most once per second, with no idle polling timer. The file list draws only rows in view. Cleaning uses 4–64 KiB input and output buffers. Replacement records file identity changes without duplicating the queue.
+The preview skips untouched audio, video and image payloads in supported box-based containers. It checks edit ranges before reporting success. One background job handles portal dialogs and streaming I/O. It wakes the UI when it finishes. Progress is sampled at most once per second, with no idle polling timer. The file list draws only rows in view. Cleaning uses 4–64 KiB input and output buffers. Replacement records file identity changes without duplicating the queue.
 
 When you select a file, a short-lived process reads its metadata under Linux seccomp and resource limits. It receives a read-only file and returns up to 48 rows of plain text. If isolation fails or a limit is exceeded, the preview stops. File identification and explicit cleaning still run in the main app’s Flatpak sandbox. A preview is not a safety check for the file. See [preview isolation](SECURITY.md#preview-isolation).
 

@@ -327,3 +327,74 @@ fn folder_scan_gates_text_office_and_bundles() {
     );
     assert!(skipped >= 3);
 }
+
+#[test]
+fn preview_skips_media_and_still_finds_metadata_after_it() {
+    use std::io::{Read, Seek, SeekFrom};
+
+    struct Counted {
+        cursor: Cursor<Vec<u8>>,
+        read: usize,
+    }
+    impl Read for Counted {
+        fn read(&mut self, bytes: &mut [u8]) -> std::io::Result<usize> {
+            let n = self.cursor.read(bytes)?;
+            self.read += n;
+            Ok(n)
+        }
+    }
+    impl Seek for Counted {
+        fn seek(&mut self, pos: SeekFrom) -> std::io::Result<u64> {
+            self.cursor.seek(pos)
+        }
+    }
+    let mut file = be_box(b"ftyp", b"M4B \0\0\0\0M4A ");
+    file.extend(be_box(b"mdat", &vec![0x5a; 4 * 1024 * 1024]));
+    file.extend(be_box(b"moov", &be_box(b"udta", b"Personal")));
+    let mut input = BufReader::with_capacity(
+        4096,
+        Counted {
+            cursor: Cursor::new(file),
+            read: 0,
+        },
+    );
+    let report = inspect(&mut input).unwrap();
+    assert_eq!(report.format, "M4B");
+    assert_eq!(report.blocks, 1);
+    let count = input.get_ref().read;
+    println!("Audiobook preview read {count} bytes for a 4 MiB audio payload");
+    assert!(count < 64 * 1024);
+    let raw = input.into_inner().cursor.into_inner();
+    let (_, clean) = stable(&raw);
+    assert_eq!(raw.len(), clean.len());
+    assert_eq!(&raw[..raw.len() - 16], &clean[..clean.len() - 16]);
+    assert!(clean.ends_with(b"free\0\0\0\0\0\0\0\0"));
+}
+
+#[test]
+fn invalid_box_boundaries_are_rejected_in_both_modes() {
+    let ftyp = be_box(b"ftyp", b"isom\0\0\0\0");
+    let mut wide = b"\0\0\0\x01udta".to_vec();
+    wide.extend_from_slice(&u64::MAX.to_be_bytes());
+    for malformed in [
+        wide,
+        be_box(b"uuid", b"short"),
+        be_box(b"moov", b"\0\0\0\x10meta"),
+        be_box(b"moov", b"\0\0\0\x01meta"),
+        be_box(b"mvhd", &[1; 12]),
+    ] {
+        let data = [ftyp.clone(), malformed].concat();
+        assert!(inspect(&mut Cursor::new(&data)).is_err());
+        assert!(filtered(&data).is_err());
+    }
+    let mut data = ftyp;
+    data.extend_from_slice(b"\0\0\0\x01udta");
+    data.extend_from_slice(&22u64.to_be_bytes());
+    data.extend_from_slice(b"secret");
+    data.extend(be_box(b"mdat", b"kept"));
+    let (_, clean) = stable(&data);
+    assert_eq!(&clean[16..24], b"\0\0\0\x01free");
+    assert_eq!(&clean[24..32], &22u64.to_be_bytes());
+    assert_eq!(&clean[32..38], &[0; 6]);
+    assert_eq!(&clean[38..], &data[38..]);
+}
