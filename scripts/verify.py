@@ -16,6 +16,10 @@ gui = cargo['dependencies']['eframe']
 assert gui['default-features'] is False
 assert set(gui['features']) == {'glow', 'wayland', 'default_fonts'}
 lock = tomllib.loads((root / 'Cargo.lock').read_text())
+for package in lock['package']:
+    if 'source' in package:
+        assert package['source'] == 'registry+https://github.com/rust-lang/crates.io-index'
+        assert len(bytes.fromhex(package['checksum'])) == 32
 for dep, config in cargo['dependencies'].items():
     version = config if type(config) is str else config['version']
     assert any(p['name'] == dep and '=' + p['version'] == version for p in lock['package'])
