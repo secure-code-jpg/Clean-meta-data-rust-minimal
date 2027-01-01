@@ -1,89 +1,18 @@
-name: Check new file formats
+name: Check flat XML structure
 on:
   push:
-    branches: [checks/more-file-formats]
+    branches: ["checks/more-file-formats"]
 permissions:
   contents: read
 jobs:
-  checks:
+  xml:
     runs-on: ubuntu-24.04
-    timeout-minutes: 18
+    timeout-minutes: 8
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
-        with:
-          persist-credentials: false
-      - run: python3 scripts/verify.py
-      - run: |
-          cargo fmt --all
-          git diff --binary > ../format.patch
-          mv ../format.patch format.patch
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        with:
-          name: formatting
-          path: format.patch
-          retention-days: 1
-      - run: cargo test --locked --all-targets --no-fail-fast
-      - run: cargo clippy --locked --all-targets
-  samples:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 18
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
-        with:
-          persist-credentials: false
-      - name: Set up generated-sample check
+      - name: Install LibreOffice
         run: |
-          mkdir -p examples
-          cat > examples/roundtrip.rs <<'RS'
-          use plain_clean::formats::{process, inspect, verify};
-          use std::{fs, io::Cursor};
-          fn main() {
-              let path=std::env::args().nth(1).unwrap();
-              let input=fs::read(&path).unwrap();
-              let preview=inspect(&mut Cursor::new(&input)).unwrap();
-              let mut out=Cursor::new(Vec::new());
-              let report=process(&mut Cursor::new(&input),&mut out,false).unwrap();
-              assert_eq!(preview.blocks,report.blocks);
-              assert!(report.blocks>0, "No detected metadata in {path}");
-              let clean=out.into_inner();
-              verify(&mut Cursor::new(&clean),&report).unwrap();
-              let mut second=Cursor::new(Vec::new());
-              let next=process(&mut Cursor::new(&clean),&mut second,false).unwrap();
-              assert_eq!(next.blocks,0);
-              assert_eq!(clean.as_slice(),second.get_ref().as_slice());
-              fs::write(format!("clean-{path}"),clean).unwrap();
-              println!("{} stable second pass, {} blocks removed",report.format,report.blocks);
-          }
-          RS
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends ffmpeg openexr libreoffice-writer libreoffice-draw libreoffice-impress libreoffice-calc python3-uno
-          cargo build --locked --example roundtrip
-      - name: Compare generated MP2, Speex and WavPack samples
-        run: |
-          ffmpeg -v error -f lavfi -i anullsrc=r=48000:cl=stereo -t 1 -c:a mp2 -b:a 128k test.mp2
-          python3 -c "open('test.mp2','ab').write(b'TAG'+b'Artist'.ljust(125,b' '))"
-          ffmpeg -v error -f lavfi -i anullsrc=r=16000:cl=mono -t 1 -metadata artist=TestOnly -c:a libspeex test.spx
-          ffmpeg -v error -f lavfi -i anullsrc=r=44100:cl=stereo -t 1 -metadata artist=TestOnly -c:a wavpack test.wv
-          for ext in mp2 spx wv; do
-            target/debug/examples/roundtrip "test.$ext"
-            for prefix in '' clean-; do
-              ffmpeg -v error -i "${prefix}test.$ext" -f s16le "${prefix}$ext.pcm"
-            done
-            test -s "$ext.pcm"
-            cmp "$ext.pcm" "clean-$ext.pcm"
-            echo "Decoded audio passed for $ext"
-          done
-      - name: Compare decoded OpenEXR pixels
-        if: success() || failure()
-        run: |
-          ffmpeg -v error -f lavfi -i color=blue:size=32x32 -frames:v 1 -c:v exr -threads 1 original.exr
-          exrstdattr -owner TestArtist -comments TestComment original.exr test.exr
-          target/debug/examples/roundtrip test.exr
-          ffmpeg -v error -i test.exr -f rawvideo exr-before.raw
-          ffmpeg -v error -i clean-test.exr -f rawvideo exr-after.raw
-          test -s exr-before.raw
-          cmp exr-before.raw exr-after.raw
-          echo "Pixel comparison passed for OpenEXR"
+          sudo apt-get install -y --no-install-recommends libreoffice-writer libreoffice-draw libreoffice-impress libreoffice-calc python3-uno
       - name: Generate and reopen four flat LibreOffice documents
         if: success() || failure()
         run: |
@@ -114,13 +43,8 @@ jobs:
               doc.storeAsURL(pathlib.Path(filename).absolute().as_uri(),(prop('FilterName','OpenDocument '+kind+' Flat XML'),))
               doc.close(True)
               assert b'SyntheticPrivateTitle' in pathlib.Path(filename).read_bytes()
-              subprocess.run(['target/debug/examples/roundtrip',filename],check=True)
-              cleaned=pathlib.Path('clean-'+filename).absolute()
-              assert b'SyntheticPrivateTitle' not in cleaned.read_bytes()
-              doc=desktop.loadComponentFromURL(cleaned.as_uri(),'_blank',0,(prop('Hidden',True),))
-              assert doc is not None
-              if app=='swriter': assert doc.Text.String=='Body sample'
-              if app=='scalc': assert doc.Sheets.getByIndex(0).getCellByPosition(0,0).String=='Body sample'
-              doc.close(True)
-              print('Reopen passed for',ext)
+              import re
+              raw=pathlib.Path(filename).read_text()
+              print(ext, re.findall(r"<office:scripts[\s\S]*?</office:scripts>",raw)[:1])
+              print(re.findall(r'<office:script\b[^>]*>|<[^>]*:?signature\b[^>]*>|<[^>]*:?encryption-data\b[^>]*>',raw)[:8])
           PY

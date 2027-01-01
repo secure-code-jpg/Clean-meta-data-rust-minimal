@@ -38,3 +38,9 @@ Headless startup does not exercise a human granting or denying a portal request.
 - Check the independent toggles for PDF document information and XMP, then for Office core, application and custom properties. Cancel the options dialog and confirm that it leaves the current selection intact.
 - Mix a tagged file, a clean file and a malformed file. Check that verified, skipped and failed counts match the row details. Cancel a longer batch and compare the cancelled count with pending rows.
 - Confirm an excluded format is skipped even with forced rewriting enabled. Confirm changing options or selecting files does not grant additional Flatpak access.
+
+## Additional formats
+
+The extended integration suite creates all twenty sample types from scratch. It checks the sidebar worker, folder discovery with mixed-case extensions, preservation of the original, verified copies and a stable second pass. Additional cases cover wrong media lengths, damaged Ogg pages, oversized APEv2 tags, invalid OpenEXR offsets, concatenated SVGZ members, signed or malformed XML and macro-enabled Visio declarations.
+
+For manual checks use disposable samples. Open cleaned files in their native applications. Inspect a Visio master and a Krita layer, compare an OBJ mesh with its MTL textures, and check that TCX routes, XSPF track locations and CUE indexes still match. The activity data and file paths in these formats may still identify the user.

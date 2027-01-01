@@ -29,7 +29,10 @@ fn wavpack(r: &mut (impl Read + Seek), size: u64) -> io::Result<u64> {
         let len = u32at(&h, 4) + 8;
         let version = u16::from_le_bytes([h[8], h[9]]);
         require(
-            (0x402..=0x410).contains(&version) && len > 32 && len.is_multiple_of(2) && len <= size - pos,
+            (0x402..=0x410).contains(&version)
+                && len > 32
+                && len.is_multiple_of(2)
+                && len <= size - pos,
             "Invalid WavPack block.",
         )?;
         audio |= u32at(&h, 20) > 0;
