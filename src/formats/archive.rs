@@ -349,7 +349,10 @@ pub(super) fn filter(
             }
             let file = archive.by_index(i).map_err(|_| bad())?;
             let size = file.size();
-            require(size <= MAX_OPF && size <= budget, "Oversized EPUB properties.")?;
+            require(
+                size <= MAX_OPF && size <= budget,
+                "Oversized EPUB properties.",
+            )?;
             budget -= size;
             let mut raw = Vec::with_capacity(size as usize);
             file.take(size + 1).read_to_end(&mut raw)?;

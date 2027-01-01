@@ -11,7 +11,9 @@ pub(super) struct Header {
 
 impl Header {
     pub fn read(r: &mut (impl Read + Seek), pos: u64, end: u64) -> io::Result<Self> {
-        let remaining = end.checked_sub(pos).ok_or_else(|| invalid("Invalid box."))?;
+        let remaining = end
+            .checked_sub(pos)
+            .ok_or_else(|| invalid("Invalid box."))?;
         require(remaining >= 8, "Truncated box header.")?;
         r.seek(SeekFrom::Start(pos))?;
         let small = u32::from_be_bytes(take(r)?);
@@ -57,7 +59,11 @@ pub(super) struct Edit {
 
 impl Edit {
     pub fn zero(at: u64, len: u64) -> Self {
-        Self { at, len, code: None }
+        Self {
+            at,
+            len,
+            code: None,
+        }
     }
 
     pub fn code(at: u64, code: [u8; 4]) -> Self {

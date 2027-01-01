@@ -423,6 +423,49 @@ fn heif_checks_item_references_and_protects_image_ranges() {
     assert!(filtered(&duplicate).is_err());
 }
 
+#[test]
+fn heif_location_versions_and_inline_data() {
+    for version in [0, 1, 2] {
+        let mut info = 2u16.to_be_bytes().to_vec();
+        info.extend(infe(1, b"hvc1"));
+        info.extend(infe(2, b"Exif"));
+        let mut loc = vec![0x44, 0];
+        let id = |n: u32| {
+            if version < 2 {
+                (n as u16).to_be_bytes().to_vec()
+            } else {
+                n.to_be_bytes().to_vec()
+            }
+        };
+        loc.extend(id(2));
+        let mut file = be_box(b"ftyp", b"heic\0\0\0\0mif1");
+        let base = file.len() as u32 + 8;
+        file.extend(be_box(b"mdat", b"IMAGEsecret"));
+        for n in [1, 2] {
+            loc.extend(id(n));
+            let inline = n == 2 && version != 0;
+            if version != 0 {
+                loc.extend(u16::from(inline).to_be_bytes());
+            }
+            loc.extend([0, 0, 0, 1]);
+            let offset = if inline { 0 } else if n == 1 { base } else { base + 5 };
+            loc.extend(offset.to_be_bytes());
+            loc.extend((if n == 1 { 5u32 } else { 6u32 }).to_be_bytes());
+        }
+        let mut children = full_box(b"iinf", 0, &info);
+        children.extend(full_box(b"iloc", version, &loc));
+        if version != 0 {
+            children.extend(be_box(b"idat", b"secret"));
+        }
+        file.extend(full_box(b"meta", 0, &children));
+        let (report, clean) = stable(&file);
+        assert_eq!(report.blocks, 1);
+        let count = clean.windows(6).filter(|w| *w == b"secret").count();
+        assert_eq!(count, usize::from(version != 0));
+        assert!(clean.windows(5).any(|w| w == b"IMAGE"));
+    }
+}
+
 fn pdf_bytes(author: bool, signed: bool) -> Vec<u8> {
     let mut doc = Document::with_version("1.4");
     let pages_id = doc.new_object_id();
@@ -460,7 +503,7 @@ fn pdf_bytes(author: bool, signed: bool) -> Vec<u8> {
             "Author" => Object::string_literal("Secret"),
             "Creator" => Object::string_literal("Creator"),
             "Producer" => Object::string_literal("Producer"),
-            "Title" => Object::string_literal("Title"),
+            "Title" => Object::string_literal(vec![0xfe, 0xff, 0, 84, 0, 0xe9]),
         });
         doc.trailer.set("Info", info_id);
     }
@@ -481,6 +524,7 @@ fn pdf_removes_info_and_xmp_and_keeps_page_text() {
     assert!(raw.windows(6).any(|w| w == b"Secret"));
     let (report, clean) = stable(&raw);
     assert_eq!(report.format, "PDF");
+    assert!(report.rows.iter().any(|(k, v)| k == "Title" && v == "Té"));
     assert!(report.blocks >= 2);
     assert!(clean.windows(5).any(|w| w == b"Hello"));
     assert!(!clean.windows(6).any(|w| w == b"Secret"));

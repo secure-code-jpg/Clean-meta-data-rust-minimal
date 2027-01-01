@@ -11,6 +11,29 @@ const SUCCESS: Color32 = Color32::from_rgb(128, 222, 182);
 const ERROR: Color32 = Color32::from_rgb(255, 147, 147);
 const INTERVAL: Duration = Duration::from_secs(1);
 
+// Describe the scope of the selected cleaner, independent of untrusted tag text.
+fn retained(format: &str) -> Option<&'static str> {
+    Some(match format {
+        "GPX" => "Tracks, waypoint coordinates and times inside tracks stay in the file.",
+        "PDF" => "Page content, annotations and attachments may still identify people.",
+        "DOCX" | "XLSX" | "PPTX" | "DOTX" | "XLTX" | "POTX" | "PPSX" | "ODT" | "ODS"
+        | "ODP" | "ODG" | "ODF" | "ODC" | "ODI" | "ODM" | "OTT" | "OTS" | "OTP" | "OTG"
+        | "DOC" | "XLS" | "PPT" => {
+            "Comments, revision authors, hidden content and embedded files may remain."
+        }
+        "ZIP" | "JAR" | "CBZ" | "TAR" | "CPIO" | "AR" | "DEB" => {
+            "Entry names and the metadata inside each file remain."
+        }
+        "EML" | "MBOX" => "Senders, recipients, message text and attachments remain.",
+        "ICS" | "vCard" => "Names, addresses, phone numbers and event details can remain.",
+        "SQLite" => "All tables and rows remain. Only two database header fields change.",
+        "SVG" | "HTML" => "Links, embedded files and scripts can remain.",
+        "EPUB" => "Book text, images and filenames remain.",
+        "TXT" => "Plain text is copied unchanged.",
+        _ => return None,
+    })
+}
+
 fn caption(text: &str) -> RichText {
     RichText::new(text).size(12.0).strong().color(MUTED)
 }
@@ -260,6 +283,11 @@ impl App {
                                 )));
                                 if report.blocks == 0 {
                                     ui.colored_label(SUCCESS, "No targeted metadata found.");
+                                }
+                                if let Some(note) = retained(&report.format) {
+                                    ui.add_space(6.0);
+                                    ui.label(caption("What stays"));
+                                    ui.label(note);
                                 }
                                 for (field, value) in &report.rows {
                                     ui.add_space(3.0);

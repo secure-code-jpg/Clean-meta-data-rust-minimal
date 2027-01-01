@@ -92,6 +92,62 @@ fn xml(data: &[u8], info: &mut Report, show: bool) -> io::Result<()> {
     }
 }
 
+// OOXML templates and slide shows share their main part paths with documents.
+// Use the package declaration, never the filename, to distinguish them.
+fn ooxml(data: &[u8], path: &[u8], base: &'static str) -> io::Result<&'static str> {
+    const PREFIX: &[u8] = b"application/vnd.openxmlformats-officedocument.";
+    let mut reader = Reader::from_reader(data);
+    reader.config_mut().expand_empty_elements = true;
+    let mut kind = None;
+    let mut depth = 0;
+    let mut root = false;
+    loop {
+        match reader.read_event().map_err(|_| bad())? {
+            Event::Start(node) => {
+                if depth == 0 {
+                    require(!root && node.local_name().as_ref() == b"Types", "Invalid Office types.")?;
+                    root = true;
+                }
+                depth += 1;
+                require(depth <= 2, "Nested Office content types.")?;
+                if node.local_name().as_ref() == b"Override" {
+                    let mut main = false;
+                    let mut mime = None;
+                    for attribute in node.attributes() {
+                        let attribute = attribute.map_err(|_| bad())?;
+                        match attribute.key.as_ref() {
+                            b"PartName" => main = attribute.value.as_ref() == path,
+                            b"ContentType" => mime = Some(attribute.value),
+                            _ => (),
+                        }
+                    }
+                    if main {
+                        require(kind.is_none(), "Duplicate Office content type.")?;
+                        let mime = mime.as_deref().and_then(|v| v.strip_prefix(PREFIX)).ok_or_else(bad)?;
+                        kind = Some(match (base, mime) {
+                            ("DOCX", b"wordprocessingml.document.main+xml") => "DOCX",
+                            ("DOCX", b"wordprocessingml.template.main+xml") => "DOTX",
+                            ("XLSX", b"spreadsheetml.sheet.main+xml") => "XLSX",
+                            ("XLSX", b"spreadsheetml.template.main+xml") => "XLTX",
+                            ("PPTX", b"presentationml.presentation.main+xml") => "PPTX",
+                            ("PPTX", b"presentationml.template.main+xml") => "POTX",
+                            ("PPTX", b"presentationml.slideshow.main+xml") => "PPSX",
+                            _ => return Err(invalid("Unsupported Office content type.")),
+                        });
+                    }
+                }
+            }
+            Event::End(_) => depth -= 1,
+            Event::DocType(_) => return Err(invalid("DTD declarations are unsupported.")),
+            Event::Eof => {
+                require(root && depth == 0, "Incomplete Office content types.")?;
+                return Ok(kind.unwrap_or(base));
+            }
+            _ => (),
+        }
+    }
+}
+
 pub(super) fn filter(
     r: &mut (impl BufRead + Seek),
     w: &mut (impl Write + Seek),
@@ -161,8 +217,15 @@ pub(super) fn filter(
                 && first.compression() == CompressionMethod::Stored,
             "Invalid OpenDocument header.",
         )?;
-        first.take(128).read_to_end(&mut mime)?;
+        let size = first.size();
+        require(size <= 128, "Oversized OpenDocument type.")?;
+        first.take(size + 1).read_to_end(&mut mime)?;
+        require(mime.len() as u64 == size, "Invalid OpenDocument type.")?;
         match mime.as_slice() {
+            b"application/vnd.oasis.opendocument.text-template" => "OTT",
+            b"application/vnd.oasis.opendocument.spreadsheet-template" => "OTS",
+            b"application/vnd.oasis.opendocument.presentation-template" => "OTP",
+            b"application/vnd.oasis.opendocument.graphics-template" => "OTG",
             b"application/vnd.oasis.opendocument.text-master" => "ODM",
             b"application/vnd.oasis.opendocument.text" => "ODT",
             b"application/vnd.oasis.opendocument.spreadsheet" => "ODS",
@@ -178,16 +241,23 @@ pub(super) fn filter(
             names.contains("[content_types].xml") && names.contains("_rels/.rels"),
             "Missing Office package relationships.",
         )?;
-        match (
+        let (part, base) = match (
             names.contains("word/document.xml"),
             names.contains("xl/workbook.xml"),
             names.contains("ppt/presentation.xml"),
         ) {
-            (true, false, false) => "DOCX",
-            (false, true, false) => "XLSX",
-            (false, false, true) => "PPTX",
+            (true, false, false) => (b"/word/document.xml".as_slice(), "DOCX"),
+            (false, true, false) => (b"/xl/workbook.xml".as_slice(), "XLSX"),
+            (false, false, true) => (b"/ppt/presentation.xml".as_slice(), "PPTX"),
             _ => return Err(bad()),
-        }
+        };
+        let mut types = archive.by_name("[Content_Types].xml").map_err(|_| bad())?;
+        let mut data = Vec::new();
+        let size = types.size();
+        require(size <= 1024 * 1024, "Oversized Office content types.")?;
+        (&mut types).take(size + 1).read_to_end(&mut data)?;
+        require(data.len() as u64 == size, "Invalid Office type data.")?;
+        ooxml(&data, part, base)?
     };
     for i in 0..count {
         let mut entry = archive.by_index(i).map_err(|_| bad())?;
@@ -196,12 +266,11 @@ pub(super) fn filter(
         if replacement.is_none() && !(odf && name == "META-INF/manifest.xml") {
             continue;
         }
-        let mut bytes = Vec::new();
-        (&mut entry).take(1024 * 1024 + 1).read_to_end(&mut bytes)?;
-        require(
-            bytes.len() <= 1024 * 1024 && bytes.len() as u64 == entry.size(),
-            "Oversized or incomplete Office properties.",
-        )?;
+        let size = entry.size();
+        require(size <= 1024 * 1024, "Oversized Office properties.")?;
+        let mut bytes = Vec::with_capacity(size as usize);
+        (&mut entry).take(size + 1).read_to_end(&mut bytes)?;
+        require(bytes.len() as u64 == size, "Incomplete Office properties.")?;
         let changed = replacement.is_some_and(|v| v != bytes);
         if changed {
             info.block(&name, bytes.len());

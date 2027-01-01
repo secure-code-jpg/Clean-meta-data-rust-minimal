@@ -4,6 +4,7 @@ use super::*;
 use std::collections::{HashMap, HashSet};
 
 const MAX_FILE: u64 = 1024 * 1024 * 1024;
+
 struct Item {
     kind: [u8; 4],
     mime: String,
@@ -204,7 +205,7 @@ fn parse_infe(data: &[u8]) -> io::Result<(usize, u32, Item)> {
         id,
         Item {
             kind,
-            mime,
+            mime: mime.to_ascii_lowercase(),
             protected,
         },
     ))
@@ -305,14 +306,14 @@ fn parse_iloc(data: &[u8]) -> io::Result<Vec<Extent>> {
         };
         let method = if version == 1 || version == 2 {
             require(at + 2 <= data.len(), "Truncated HEIF locations.")?;
-            let method = (u16::from_be_bytes([data[at], data[at + 1]]) & 0x0F) as u8;
+            let method = u16::from_be_bytes([data[at], data[at + 1]]);
+            require(method <= 1, "Unsupported HEIF construction method.")?;
             at += 2;
-            method
+            method as u8
         } else {
             0
         };
         require(ids.insert(id), "Duplicate HEIF item location.")?;
-        require(method <= 1, "Unsupported HEIF construction method.")?;
         // data_reference_index precedes base_offset, including in version 0.
         require(
             data.get(at..at + 2) == Some(&[0, 0]),
@@ -351,7 +352,7 @@ fn is_metadata(item: &Item) -> bool {
         return true;
     }
     if &item.kind == b"mime" {
-        let mime = item.mime.to_ascii_lowercase();
+        let mime = &item.mime;
         if mime.starts_with("image/") || mime.starts_with("video/") {
             return false;
         }

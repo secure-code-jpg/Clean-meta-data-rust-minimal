@@ -32,20 +32,6 @@ fn signed(doc: &Document) -> bool {
     })
 }
 
-fn show(obj: &Object) -> Option<String> {
-    let bytes = match obj {
-        Object::String(bytes, _) | Object::Name(bytes) => bytes.as_slice(),
-        _ => return None,
-    };
-    let text = String::from_utf8_lossy(bytes);
-    let text = text.trim();
-    if text.is_empty() {
-        None
-    } else {
-        Some(text.to_string())
-    }
-}
-
 fn preview_info(doc: &Document, obj: &Object, info: &mut Report) {
     let dict = match obj {
         Object::Dictionary(dict) => Some(dict),
@@ -61,8 +47,15 @@ fn preview_info(doc: &Document, obj: &Object, info: &mut Report) {
                 Object::Reference(id) => doc.get_object(*id).unwrap_or(value),
                 other => other,
             };
-            if let Some(text) = show(resolved) {
-                info.row(label, &text);
+            if let Object::String(bytes, _) | Object::Name(bytes) = resolved {
+                if let Some(utf16) = bytes.strip_prefix(&[0xfe, 0xff]) {
+                    let words = utf16.chunks_exact(2).take(512).map(|b| u16::from_be_bytes([b[0], b[1]]));
+                    let text: String = char::decode_utf16(words).map(|c| c.unwrap_or(char::REPLACEMENT_CHARACTER)).collect();
+                    info.truncated |= utf16.len() > 1024;
+                    info.row(label, &text);
+                } else {
+                    info.text(label, bytes);
+                }
             }
         }
     }

@@ -31,6 +31,14 @@ types = next(line for line in desktop if line.startswith('MimeType=')).split('='
 supported = set(types.rstrip(';').split(';'))
 assert {'image/jpeg', 'image/png', 'audio/mpeg', 'audio/ogg',
         'image/x-portable-arbitrarymap', 'application/vnd.oasis.opendocument.text'} <= supported
+assert {'application/vnd.oasis.opendocument.text-template',
+        'application/vnd.oasis.opendocument.spreadsheet-template',
+        'application/vnd.oasis.opendocument.presentation-template',
+        'application/vnd.oasis.opendocument.graphics-template',
+        'application/vnd.openxmlformats-officedocument.wordprocessingml.template',
+        'application/vnd.openxmlformats-officedocument.spreadsheetml.template',
+        'application/vnd.openxmlformats-officedocument.presentationml.template',
+        'application/vnd.openxmlformats-officedocument.presentationml.slideshow'} <= supported
 assert 'application/octet-stream' not in supported and 'inode/directory' not in supported
 ET.parse(root / 'data' / f'{app}.xml')
 assert app in (root / 'src' / 'main.rs').read_text()

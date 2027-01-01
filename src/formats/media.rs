@@ -299,6 +299,10 @@ fn title(
     }
     w.write_all(&head)?;
     let mut buf = [0u8; 8192];
+    if info.preview {
+        r.seek(SeekFrom::End(0))?;
+        return Ok(());
+    }
     copy_span(r, w, need as u64, size, &mut buf)
 }
 
@@ -322,6 +326,10 @@ fn xm(r: &mut (impl BufRead + Seek), w: &mut impl Write, info: &mut Report) -> i
     }
     w.write_all(&head)?;
     let mut buf = [0u8; 8192];
+    if info.preview {
+        r.seek(SeekFrom::End(0))?;
+        return Ok(());
+    }
     copy_span(r, w, 60, size, &mut buf)
 }
 

@@ -300,7 +300,7 @@ fn walk(
                 if !state.info.preview && state.edits.len() > before {
                     state.edits[before..].sort_unstable_by_key(|edit| edit.at);
                     let sum = hash_range(r, cover, data_end, &state.edits[before..])?;
-                    // EBML CRC-32 uses little-endian storage (RFC 8794, section 11.1).
+                    // EBML CRC-32 uses little-endian storage (RFC 8794, section 11.3.1).
                     let bytes = sum.to_le_bytes();
                     let mut current = [0u8; 4];
                     read_at(r, value_at, &mut current)?;

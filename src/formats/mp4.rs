@@ -3,8 +3,9 @@
 //! User-data, metadata and XMP boxes become `free` boxes. Track times are zeroed.
 use super::*;
 
-const MAX_FILE: u64 = 1024 * 1024 * 1024;
 use boxes::Edit;
+
+const MAX_FILE: u64 = 1024 * 1024 * 1024;
 
 pub(super) fn prefix(bytes: &[u8]) -> bool {
     if bytes.len() < 12 || &bytes[4..8] != b"ftyp" {
@@ -86,7 +87,10 @@ fn clear_times(
     };
     require(box_end - payload >= 4 + 2 * n, "Truncated movie times.")?;
     let mut buf = [0; 8];
-    for (at, label) in [(payload + 4, "Creation time"), (payload + 4 + n, "Modification time")] {
+    for (at, label) in [
+        (payload + 4, "Creation time"),
+        (payload + 4 + n, "Modification time"),
+    ] {
         let bytes = &mut buf[..n as usize];
         r.read_exact(bytes)?;
         if bytes.iter().any(|b| *b != 0) {
