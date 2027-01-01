@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! Ordinary gzip members retain their compressed payload. Recognized SVGZ
+//! Ordinary single-member gzip streams retain their compressed payload. Recognized SVGZ
 //! drawings go through the SVG cleaner under a fixed expansion limit.
 use super::*;
 use flate2::{
@@ -48,6 +48,26 @@ fn svgz(r: &mut (impl BufRead + Seek), w: &mut impl Write, info: &mut Report) ->
     require(
         r.fill_buf()?.is_empty(),
         "Unexpected data after SVGZ member.",
+    )
+}
+
+// Validate the complete member before copying its compressed bytes. A raw
+// search for gzip magic cannot distinguish a second member from Deflate data.
+fn single_member(r: &mut (impl BufRead + Seek)) -> io::Result<()> {
+    const LIMIT: u64 = 512 * 1024 * 1024;
+    require(
+        r.seek(SeekFrom::End(0))? <= LIMIT,
+        "Compressed gzip exceeds 512 MiB.",
+    )?;
+    r.rewind()?;
+    let expanded = io::copy(
+        &mut GzDecoder::new(&mut *r).take(LIMIT + 1),
+        &mut io::sink(),
+    )?;
+    require(expanded <= LIMIT, "Gzip expands beyond 512 MiB.")?;
+    require(
+        r.fill_buf()?.is_empty(),
+        "Concatenated gzip members or trailing data are unsupported.",
     )
 }
 
@@ -107,6 +127,9 @@ pub(super) fn filter(
     if drawing(r)? {
         return svgz(r, w, info);
     }
+    let payload = r.stream_position()?;
+    single_member(r)?;
+    r.seek(SeekFrom::Start(payload))?;
     let mut head = [0; 10];
     head[..3].copy_from_slice(b"\x1f\x8b\x08");
     head[8] = magic[8];

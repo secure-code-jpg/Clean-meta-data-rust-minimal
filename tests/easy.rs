@@ -78,6 +78,22 @@ fn gzip_strips_name_and_time_without_touching_deflate() {
 }
 
 #[test]
+fn gzip_refuses_multiple_members_and_corrupt_trailers() {
+    let first = hex("1f8b08000000000002ffcb48cdc9c9070086a6103605000000");
+    let named = hex("1f8b0808d202964902ff7365637265742e74787400cb48cdc9c9070086a6103605000000");
+    let joined = [first.clone(), named.clone()].concat();
+    let mut damaged = named;
+    let last = damaged.len() - 1;
+    damaged[last] ^= 1;
+    for bytes in [joined, damaged, [first, vec![0]].concat()] {
+        assert!(inspect(&mut Cursor::new(&bytes)).is_err());
+        let mut out = Cursor::new(Vec::new());
+        assert!(process(&mut Cursor::new(&bytes), &mut out, false).is_err());
+        assert!(out.into_inner().is_empty());
+    }
+}
+
+#[test]
 fn bmp_drops_resolution_and_trailing_bytes() {
     let mut dib = vec![0u8; 40];
     dib[..4].copy_from_slice(&40u32.to_le_bytes());
@@ -232,6 +248,25 @@ fn tar_clears_owner_fields_and_keeps_the_file_bytes() {
     assert_eq!(second, out);
     file[148] ^= 1;
     assert!(filtered(&file).is_err());
+}
+
+#[test]
+fn tar_rejects_overflowing_pax_length_after_valid_record() {
+    let body = format!("8 uid=1\n{} x=y\n", usize::MAX);
+    let mut header = [0u8; 512];
+    header[..3].copy_from_slice(b"pax");
+    header[100..108].copy_from_slice(b"0000644\0");
+    let size = format!("{:011o}\0", body.len());
+    header[124..136].copy_from_slice(size.as_bytes());
+    header[156] = b'x';
+    header[257..263].copy_from_slice(b"ustar\0");
+    header[263..265].copy_from_slice(b"00");
+    seal(&mut header);
+    let mut bytes = header.to_vec();
+    bytes.extend_from_slice(body.as_bytes());
+    bytes.resize(1024 + 1024, 0);
+    assert!(inspect(&mut Cursor::new(&bytes)).is_err());
+    assert!(filtered(&bytes).is_err());
 }
 
 #[test]

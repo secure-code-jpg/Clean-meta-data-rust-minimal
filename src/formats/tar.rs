@@ -113,11 +113,11 @@ fn clean_pax(body: &[u8], info: &mut Report) -> io::Result<Option<Vec<u8>>> {
             .ok()
             .and_then(|s| s.parse().ok())
             .ok_or_else(|| invalid("Invalid pax length."))?;
-        require(
-            len > i - start && start + len <= body.len(),
-            "Invalid pax length.",
-        )?;
-        let rec = &body[start..start + len];
+        let end = start
+            .checked_add(len)
+            .ok_or_else(|| invalid("Invalid pax length."))?;
+        require(len > i - start && end <= body.len(), "Invalid pax length.")?;
+        let rec = &body[start..end];
         require(rec.ends_with(b"\n"), "Invalid pax record.")?;
         let eq = rec
             .iter()
@@ -132,7 +132,7 @@ fn clean_pax(body: &[u8], info: &mut Report) -> io::Result<Option<Vec<u8>>> {
         } else {
             kept.extend_from_slice(rec);
         }
-        i = start + len;
+        i = end;
     }
     require(
         i == body.len() || body[i..].iter().all(|&b| b == 0),
