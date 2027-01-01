@@ -33,7 +33,8 @@ pub(super) fn filter(
     let mut packet = 0usize;
     let mut offset = 0;
     let mut old = Vec::new();
-    let mut opus = false;
+    let mut vorbis = false;
+    let mut signature: &[u8] = b"";
     let mut modified = false;
     let mut page = Vec::with_capacity(65307);
     for seq in 0..MAX_BLOCKS {
@@ -77,14 +78,24 @@ pub(super) fn filter(
                     offset == 0 && len < 255,
                     "Invalid Ogg identification packet.",
                 )?;
-                opus = data.starts_with(b"OpusHead") && len >= 19;
-                require(
-                    opus || (data.starts_with(b"\x01vorbis") && len == 30),
-                    "Only Opus and Vorbis are supported.",
-                )?;
-                info.format = if opus { "Ogg Opus" } else { "Ogg Vorbis" };
+                if data.starts_with(b"OpusHead") && len >= 19 {
+                    signature = b"OpusTags";
+                    info.format = "Ogg Opus";
+                } else if data.starts_with(b"\x01vorbis") && len == 30 {
+                    signature = b"\x03vorbis";
+                    vorbis = true;
+                    info.format = "Ogg Vorbis";
+                } else if data.starts_with(b"Speex   ") && len == 80 {
+                    require(
+                        data[32..36] == 80u32.to_le_bytes() && data[68..72] == [0; 4],
+                        "Unsupported Speex header.",
+                    )?;
+                    info.format = "Ogg Speex";
+                } else {
+                    return Err(invalid("Only Opus, Vorbis and Speex are supported."));
+                }
             } else if packet == 1 {
-                let sig: &[u8] = if opus { b"OpusTags" } else { b"\x03vorbis" };
+                let sig = signature;
                 if offset == 0 {
                     require(data.starts_with(sig), "Missing Ogg comments.")?;
                 }
@@ -96,13 +107,16 @@ pub(super) fn filter(
                     if at < sig.len() {
                         continue;
                     }
-                    let blank = u8::from(!opus && at == 15);
+                    let blank = u8::from(vorbis && at == 15);
                     changed |= *b != blank;
                     *b = blank;
                 }
                 modified |= changed;
                 if len < 255 {
-                    require(offset + len >= 16, "Short Ogg comments.")?;
+                    require(
+                        offset + len >= signature.len() + 8 + usize::from(vorbis),
+                        "Short Ogg comments.",
+                    )?;
                     if modified {
                         info.block("Vorbis comments and pictures", offset + len);
                         if info.capturing() && flac::comments(&old[sig.len()..], info).is_none() {
@@ -110,7 +124,7 @@ pub(super) fn filter(
                         }
                     }
                 }
-            } else if packet == 2 && !opus && offset == 0 {
+            } else if packet == 2 && vorbis && offset == 0 {
                 require(data.starts_with(b"\x05vorbis"), "Missing Vorbis setup.")?;
             }
             offset += len;
@@ -128,7 +142,7 @@ pub(super) fn filter(
         w.write_all(&page)?;
         if head[5] & 4 != 0 {
             return require(
-                offset == 0 && packet >= if opus { 3 } else { 4 },
+                offset == 0 && packet >= if vorbis { 4 } else { 3 },
                 "Incomplete Ogg stream.",
             );
         }

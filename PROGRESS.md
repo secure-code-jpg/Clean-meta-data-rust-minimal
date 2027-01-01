@@ -1,5 +1,13 @@
 # plain-clean progress
 
+## Twenty additional file types
+
+- Added flat LibreOffice text, spreadsheet, presentation and drawing files, plus Visio drawings, stencils and templates. These use the existing Office property choices.
+- Added draw.io, Krita, OpenEXR, SVGZ, Wavefront OBJ and MTL, Garmin TCX, XSPF, CUE, MP2, Ogg Speex, WavPack and Monkey’s Audio.
+- Added desktop associations, retained-content notes, malformed input checks, repeated-cleanup tests and a mixed-folder test through the isolated preview worker and verified copy path.
+- Reused the existing dependencies and kept the Wayland-only Flatpak permissions.
+- [GitHub checks](https://github.com/secure-code-jpg/Clean-meta-data-rust-minimal/actions/runs/53147325856) passed all 110 tests. LibreOffice reopened the four generated flat documents with their text, cell or shape contents intact. Decoded MP2, Speex and WavPack audio and the pixels of generated Krita and OpenEXR images matched after cleaning. The remaining eleven types were tested with constructed fixtures.
+
 ## Cleanup controls and verification
 
 - Added session-only category controls for common image formats, TIFF-based photos, PDFs, Office and OpenDocument, with a separate switch for the remaining formats.

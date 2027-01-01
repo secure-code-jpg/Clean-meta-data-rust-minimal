@@ -16,11 +16,27 @@ const INTERVAL: Duration = Duration::from_secs(1);
 // Describe the scope of the selected cleaner, independent of untrusted tag text.
 fn retained(format: &str) -> Option<&'static str> {
     Some(match format {
+        "TCX" => "Track coordinates, times, health data, notes and workout details remain.",
+        "KRA" => "Layers, previews, the document title, description and license remain.",
+        "draw.io" => "Diagram content, page names, IDs and embedded links remain.",
+        "XSPF" => "Track details and locations, including file paths and URLs, remain.",
+        "CUE" => "File paths, titles, track positions and playback directives remain.",
+        "OBJ" | "MTL" => {
+            "Names, inline comments, vertex colors and material or texture paths remain."
+        }
+        "WavPack" | "APE" => {
+            "Only trailing APEv2 and ID3v1 tags are removed. Embedded audio wrappers remain."
+        }
+        "EXR" => {
+            "Selected attributes are zeroed. Other camera, lens and image settings can remain."
+        }
         "GPX" => "Tracks, waypoint coordinates and times inside tracks stay in the file.",
         "PDF" => "Page content, annotations and attachments may still identify people.",
-        "DOCX" | "XLSX" | "PPTX" | "DOTX" | "XLTX" | "POTX" | "PPSX" | "ODT" | "ODS" | "ODP"
-        | "ODG" | "ODF" | "ODC" | "ODI" | "ODM" | "OTT" | "OTS" | "OTP" | "OTG" | "DOC" | "XLS"
-        | "PPT" => "Comments, revision authors, hidden content and embedded files may remain.",
+        "VSDX" | "VSSX" | "VSTX" | "FODT" | "FODS" | "FODP" | "FODG" | "DOCX" | "XLSX" | "PPTX"
+        | "DOTX" | "XLTX" | "POTX" | "PPSX" | "ODT" | "ODS" | "ODP" | "ODG" | "ODF" | "ODC"
+        | "ODI" | "ODM" | "OTT" | "OTS" | "OTP" | "OTG" | "DOC" | "XLS" | "PPT" => {
+            "Comments, revision authors, hidden content and embedded files may remain."
+        }
         "KMZ" | "KML" => "Map locations and coordinates remain.",
         "Pages" | "Numbers" | "Keynote" => {
             "Document content, nested archives and iWork protobuf records remain."
@@ -32,7 +48,7 @@ fn retained(format: &str) -> Option<&'static str> {
         "EML" | "MBOX" => "Senders, recipients, message text and attachments remain.",
         "ICS" | "vCard" => "Names, addresses, phone numbers and event details can remain.",
         "SQLite" => "All tables and rows remain. Only two database header fields change.",
-        "SVG" | "HTML" => "Links, embedded files and scripts can remain.",
+        "SVGZ" | "SVG" | "HTML" => "Links, embedded files and scripts can remain.",
         "EPUB" => "Book text, images and filenames remain.",
         "TXT" => "Plain text is copied unchanged.",
         _ => return None,

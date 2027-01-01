@@ -41,7 +41,7 @@ Open **Options** to choose which tags to remove. **Apply** refreshes the preview
 | JPEG, PNG, WebP and PNG inside ICO/CUR | EXIF and GPS, XMP and IPTC, ICC color profiles, JPEG comments and PNG text, other image tags |
 | TIFF, DNG and TIFF-based camera RAW | Identifying tags and GPS, or XMP and IPTC |
 | PDF | Document information and catalog XMP independently |
-| Modern Office and OpenDocument | Core properties including OpenDocument metadata, Office application properties and custom properties |
+| Modern Office, Visio and OpenDocument | Core properties including OpenDocument metadata, Office application properties and custom properties |
 | Remaining formats | One switch applies the standard cleaner to these files or skips them entirely |
 
 Tags are selected as groups. For example, keeping EXIF can also retain camera serial numbers and GPS. A format-specific control applies only to the families listed above. Rewriting an Office package can also reset ZIP timestamps and comments.
@@ -67,18 +67,27 @@ The table lists what each cleaner removes and what it preserves. Some entries ar
 | AU | Header annotation | Keeps the encoded audio. |
 | WAV | INFO and associated-data lists, Broadcast Wave metadata, XML, ID3 and known ancillary chunks | Keeps format, samples and unrecognized chunks. Rejects unsupported list types. |
 | AIFF, AIFC | Name, author, copyright, comments, annotations, application and ID3 chunks | Keeps the sound data, format, markers and loop information. |
-| MP3 | Leading ID3v2 tags, trailing ID3v1 and APE tags | Checks each MPEG Layer III frame. Rejects unrecognized trailers and free-format streams. |
-| Ogg Opus, Ogg Vorbis | Vendor, comments and pictures in the comment packet | Uses empty fields and zero padding to preserve page offsets. Checks page CRCs. Rejects chained and multiplexed streams. |
+| MP2, MP3 | Leading ID3v2 tags, trailing ID3v1 and APE tags | Checks the layer, rate and length of MPEG Layer II or III frames. Rejects unrecognized trailers and free-format streams. |
+| Ogg Opus, Ogg Vorbis, Ogg Speex (.spx) | Vendor, comments and pictures in the comment packet | Uses empty fields and zero padding to preserve page offsets. Checks page CRCs. Rejects chained and multiplexed streams. |
+| WavPack (.wv), Monkey’s Audio (.ape) | Trailing APEv2 and ID3v1 tags | Checks the audio boundary first. WavPack 4.x block layout and modern APE descriptors only. Embedded wrappers remain. |
+| XSPF | Playlist creator, annotation and date | Preserves track artists, titles, locations, extensions and links. |
+| CUE audio sheets | Performer, songwriter, ISRC, catalog and selected REM fields including comments | Keeps track numbers, titles, filenames, index timing and playback directives. |
 | DOCX, XLSX, PPTX, DOTX, XLTX, POTX, PPSX | Standard core, app and custom properties in `docProps/` | Preserves other package contents. Resets ZIP entry timestamps when repacking. |
 | ODT, ODS, ODP, ODG, ODF, ODC, ODI, ODM, OTT, OTS, OTP, OTG | Properties in `meta.xml` | Preserves the document content, styles and embedded objects. |
+| Visio drawings (.vsdx), stencils (.vssx) and templates (.vstx) | Core, application and custom properties using the Office options | Checks the content type. Pages, shapes, masters and embedded data remain. |
+| Flat LibreOffice documents (.fodt, .fods, .fodp, .fodg) | Top-level document metadata using the Office core option | Preserves the XML body, styles, annotations and embedded content. |
+| draw.io (.drawio) | Editor host, agent, modification time and etag on the file wrapper | Keeps page names, IDs, links and compressed or plain diagram data. |
+| Krita (.kra) | Author fields, initial creator, editing time, edit count, dates and ZIP metadata | Preserves layers, previews, title, license and embedded image tags. |
+| OpenEXR (.exr) | Zeroes selected text, location and time attributes including owner, comments and capture date | Single-part scanline files only. Pixels, channel layouts and offsets stay intact. Zero coordinates are placeholders. |
 | BMP | Resolution fields, an embedded ICC profile that does not overlap the pixels, and trailing bytes | Uncompressed and bitfield bitmaps only. Pixels are copied. |
 | ICO, CUR | Metadata chunks inside embedded PNG images | Rebuilds the directory when a PNG shrinks. Bitmap images inside the icon are copied. |
 | TGA | Image identifier, extension area, developer data and footer pointers | Requires a Truevision footer. Keeps the image, colormap and footer signature. |
 | SVG | Comments, `<metadata>` elements, and Inkscape or Sodipodi editor attributes | Leaves drawing elements and their other attributes byte for byte. |
+| Compressed SVG (.svgz) | SVG metadata and gzip header fields | Recompresses one recognized SVG member. Links, embedded files and scripts remain. |
 | HTML | Comments outside scripts and styles, plus author, generator and similar meta tags | Does not reformat the page or change visible text. |
 | RTF | Info, user, generator, revision, template and password groups | Copies the document body, including escaped braces. |
 | MIDI | Text, copyright, track name, lyrics, markers, cue points and sequencer-specific events | Keeps notes, tempo, time signature and timing. |
-| Gzip | Original filename, comment, extra field, modification time and source operating system | One member. The compressed payload and trailer are copied. |
+| Gzip | Original filename, comment, extra field, modification time and source operating system | Ordinary gzip keeps its compressed payload and trailer. Recognized SVG drawings use the SVGZ filter. |
 | TAR | User and group ids and names, modification time, and selected pax records | POSIX ustar only. File contents, names and modes stay. Sparse archives are rejected. |
 | EML | Transport and client headers such as `Received`, `Return-Path`, `Message-ID`, `User-Agent` and `X-*` | Keeps From, To, Subject, Date, MIME structure and the body. |
 | MBOX | The same transport headers in each message | Keeps `From ` separators, message headers that are not in that list, and bodies. |
@@ -117,6 +126,8 @@ The table lists what each cleaner removes and what it preserves. Some entries ar
 | SubRip `.srt` | Preamble notes and a cue whose text is only a short creation, author or generator line | Cue times and the remaining dialogue stay. Cues are not renumbered. |
 | LRC | Artist, title, album, author and tool tags | Timed lyric lines stay. |
 | OPML | Owner name, email, id and dates | Outlines stay. |
+| Garmin TCX v2 | Recording application and activity device details | **Routes, times, health data and activity notes remain.** |
+| Wavefront OBJ and MTL | Standalone comments | Geometry, materials, texture paths, inline comments and vertex color directives remain. |
 | GPX | Author, email, link, copyright, time and keywords inside the first metadata block | Tracks and waypoints stay. |
 | KML, KMZ | Author and email elements, and `href` on `link` | Placemarks and `when` times stay. KMZ also clears ZIP times and comments. |
 | FictionBook | Author, program, source and history elements | Body text stays. |
@@ -154,7 +165,7 @@ The table lists what each cleaner removes and what it preserves. Some entries ar
 
 **Office cleaning is limited to document properties.** Comments, tracked changes, author names in revisions, previews, hidden cells, macros outside recognized locations and embedded media can still expose information. Use copies and open the results before sharing. Signed, encrypted and macro-enabled documents are outside the supported subset.
 
-No image or audio re-encoding. **This tool targets embedded tags.** Filenames, visible content, audio, filesystem history, backups and hidden data in the media itself may still identify someone. Other formats are skipped. See [security and limits](SECURITY.md).
+The new filters keep encoded audio samples and image pixels intact. **This tool targets embedded tags.** Filenames, visible content, audio, filesystem history, backups and hidden data in the media itself may still identify someone. Other formats are skipped. See [security and limits](SECURITY.md).
 
 ## Implementation
 

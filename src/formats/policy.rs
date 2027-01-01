@@ -58,6 +58,7 @@ impl Policy {
             "JPEG" | "PNG" | "ICO" | "CUR" => any(&[Exif, Xmp, Color, Text, ImageExtras]),
             "WebP" => any(&[Exif, Xmp, Color, ImageExtras]),
             "TIFF" | "CR2" | "NEF" | "ARW" | "ORF" | "RW2" | "PEF" | "SRW" => any(&[Exif, Xmp]),
+            "Flat ODF" => self.enabled(OfficeCore),
             "PDF" => any(&[PdfInfo, Xmp]),
             // ZIP packages are classified after reading the central directory.
             "Zip" | "KDBX" | "Flatpak" | "RAR" | "3GP" | "M4V" => true,

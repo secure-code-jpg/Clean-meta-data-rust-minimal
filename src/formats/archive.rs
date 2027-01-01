@@ -264,6 +264,9 @@ fn classify(names: &[String], mime: Option<&[u8]>) -> &'static str {
     if mime.is_some_and(|m| m.starts_with(b"application/epub+zip")) {
         return "EPUB";
     }
+    if mime == Some(b"application/x-krita") {
+        return "KRA";
+    }
     if names
         .iter()
         .any(|name| lower(name).contains("calculationengine"))
@@ -369,6 +372,12 @@ pub(super) fn filter(
         r.rewind()?;
         return office::filter(r, w, info);
     }
+    if kind == "KRA" {
+        require(
+            names.iter().any(|name| name == "maindoc.xml"),
+            "Missing Krita document.",
+        )?;
+    }
     if !info.policy.enabled(Category::Other) {
         info.excluded = true;
         info.format = kind;
@@ -384,6 +393,7 @@ pub(super) fn filter(
         let target = match kind {
             "EPUB" => name.to_ascii_lowercase().ends_with(".opf"),
             "KMZ" => name.to_ascii_lowercase().ends_with(".kml"),
+            "KRA" => name == "documentinfo.xml",
             "3MF" => name.eq_ignore_ascii_case("3D/3dmodel.model"),
             "Pages" | "Numbers" | "Keynote" => name.to_ascii_lowercase().ends_with(".plist"),
             _ => false,
@@ -404,6 +414,14 @@ pub(super) fn filter(
         let before = info.blocks;
         if kind == "EPUB" {
             raw = clean_opf(&raw, info)?;
+        } else if kind == "KRA" {
+            if info.preview {
+                xml_docs::rewrite(&raw, &mut io::sink(), info)?;
+            } else {
+                let mut clean = Vec::with_capacity(raw.len());
+                xml_docs::rewrite(&raw, &mut clean, info)?;
+                raw = clean;
+            }
         } else {
             match kind {
                 "KMZ" => super::docs::clean_kml(&mut raw, info),

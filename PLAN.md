@@ -23,10 +23,10 @@ The options dialog sends the same category flags to the restricted preview proce
 | [libc 0.2.192](https://docs.rs/libc/0.2.192/) | Linux syscall and flag constants for seccompiler | Already present in the lockfile. No direct C calls. |
 | [kamadak-exif 0.6.1](https://docs.rs/kamadak-exif/0.6.1/exif/) | Decode common camera, location and time fields for the sidebar | Preview only. Limit input to the first sampled EXIF block. |
 | [crc32fast 1.5.0](https://docs.rs/crc32fast/1.5.0/crc32fast/) | Verify PNG checksums while streaming each chunk | Check dropped chunks too. |
-| [zip 9.0.5](https://docs.rs/zip/9.0.5/) | Read and rewrite ZIP containers, including Office packages | Stored and Deflate entries only, without extraction to disk. |
-| [quick-xml 0.41.0](https://docs.rs/quick-xml/0.41.0/) | Read property fields and identify OpenDocument encryption markers | Bound XML size and depth, reject DTDs and reuse the existing dependency version. |
+| [zip 9.0.5](https://docs.rs/zip/9.0.5/) | Read and rewrite ZIP containers, including Office, Visio and Krita packages | Stored and Deflate entries only, without extraction to disk. |
+| [quick-xml 0.41.0](https://docs.rs/quick-xml/0.41.0/) | Read document properties and filter XML documents and playlists | Bound input size and depth. Never fetch external entities. |
 | [lopdf 0.48.0](https://docs.rs/lopdf/0.48.0/) | Remove PDF document info and catalog XMP | Default features disabled. Refuse encrypted and signed files. Copy the original when nothing is removed. Cap input at 32 MiB. |
-| [flate2 1.1.11](https://docs.rs/flate2/1.1.11/) | Inflate and deflate WOFF name tables, zlib SWF and raw Deflate 7z headers | `zlib-rs` only. WOFF2 name tables stay compressed. LZMA SWF is refused. |
+| [flate2 1.1.11](https://docs.rs/flate2/1.1.11/) | Inflate and deflate WOFF name tables, zlib SWF, SVGZ and raw Deflate 7z headers | `zlib-rs` only. WOFF2 name tables stay compressed. LZMA SWF is refused. |
 | [lzma-rs 0.3.0](https://docs.rs/lzma-rs/0.3.0/) | Decode an LZMA or LZMA2 7z header so timestamps and the comment can be removed | Default features disabled. Packed file bytes are not decompressed. The cleaned header is stored uncompressed. LZMA2 chunks are preflighted. |
 
 [Cargo.lock](Cargo.lock) pins transitive dependencies. Rust's standard library supplies the worker thread, atomics, bounded buffering and path handling. The project forbids unsafe code in its own crates. The runtime supplies Wayland and Mesa. No external tag-removal executables are invoked.

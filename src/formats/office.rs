@@ -134,11 +134,17 @@ fn ooxml(data: &[u8], path: &[u8], base: &'static str) -> io::Result<&'static st
                     }
                     if main {
                         require(kind.is_none(), "Duplicate Office content type.")?;
-                        let mime = mime
-                            .as_deref()
-                            .and_then(|v| v.strip_prefix(PREFIX))
-                            .ok_or_else(bad)?;
+                        let raw = mime.as_deref().ok_or_else(bad)?;
+                        let prefix: &[u8] = if base == "Visio" {
+                            b"application/vnd.ms-visio."
+                        } else {
+                            PREFIX
+                        };
+                        let mime = raw.strip_prefix(prefix).ok_or_else(bad)?;
                         kind = Some(match (base, mime) {
+                            ("Visio", b"drawing.main+xml") => "VSDX",
+                            ("Visio", b"stencil.main+xml") => "VSSX",
+                            ("Visio", b"template.main+xml") => "VSTX",
                             ("DOCX", b"wordprocessingml.document.main+xml") => "DOCX",
                             ("DOCX", b"wordprocessingml.template.main+xml") => "DOTX",
                             ("XLSX", b"spreadsheetml.sheet.main+xml") => "XLSX",
@@ -155,6 +161,10 @@ fn ooxml(data: &[u8], path: &[u8], base: &'static str) -> io::Result<&'static st
             Event::DocType(_) => return Err(invalid("DTD declarations are unsupported.")),
             Event::Eof => {
                 require(root && depth == 0, "Incomplete Office content types.")?;
+                require(
+                    base != "Visio" || kind.is_some(),
+                    "Missing Visio content type.",
+                )?;
                 return Ok(kind.unwrap_or(base));
             }
             _ => (),
@@ -259,10 +269,12 @@ pub(super) fn filter(
             names.contains("word/document.xml"),
             names.contains("xl/workbook.xml"),
             names.contains("ppt/presentation.xml"),
+            names.contains("visio/document.xml"),
         ) {
-            (true, false, false) => (b"/word/document.xml".as_slice(), "DOCX"),
-            (false, true, false) => (b"/xl/workbook.xml".as_slice(), "XLSX"),
-            (false, false, true) => (b"/ppt/presentation.xml".as_slice(), "PPTX"),
+            (true, false, false, false) => (b"/word/document.xml".as_slice(), "DOCX"),
+            (false, true, false, false) => (b"/xl/workbook.xml".as_slice(), "XLSX"),
+            (false, false, true, false) => (b"/ppt/presentation.xml".as_slice(), "PPTX"),
+            (false, false, false, true) => (b"/visio/document.xml".as_slice(), "Visio"),
             _ => return Err(bad()),
         };
         let mut types = archive.by_name("[Content_Types].xml").map_err(|_| bad())?;

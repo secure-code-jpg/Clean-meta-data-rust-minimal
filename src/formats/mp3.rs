@@ -60,18 +60,19 @@ fn fields(mut data: &[u8], version: u8, info: &mut Report) {
     }
 }
 
-fn frame(header: [u8; 4]) -> io::Result<(usize, usize)> {
+fn frame(header: [u8; 4]) -> io::Result<(usize, usize, bool)> {
     let [sync, flags, b, _] = header;
+    let layer_two = flags & 6 == 4;
     let version = (flags >> 3) & 3;
     let bitrate = (b >> 4) as usize;
     let rate = ((b >> 2) & 3) as usize;
     require(
         sync == 0xff
-            && flags & 0xe6 == 0xe2
+            && matches!(flags & 0xe6, 0xe2 | 0xe4)
             && version != 1
             && rate < 3
             && (1..=14).contains(&bitrate),
-        "Expected MPEG Layer III frames. Unsupported tag or bad frame.",
+        "Expected MPEG Layer II or III frames. Unsupported tag or bad frame.",
     )?;
     let hz = [44100, 48000, 32000][rate]
         >> match version {
@@ -79,7 +80,16 @@ fn frame(header: [u8; 4]) -> io::Result<(usize, usize)> {
             2 => 1,
             _ => 2,
         };
-    let samples = if version == 3 {
+    let samples = if layer_two {
+        let rates = if version == 3 {
+            [
+                0, 32, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320, 384,
+            ]
+        } else {
+            [0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160]
+        };
+        144000 * rates[bitrate]
+    } else if version == 3 {
         144000
             * [
                 0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320,
@@ -87,7 +97,7 @@ fn frame(header: [u8; 4]) -> io::Result<(usize, usize)> {
     } else {
         72000 * [0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160][bitrate]
     };
-    Ok((samples / hz + usize::from((b >> 1) & 1), hz))
+    Ok((samples / hz + usize::from((b >> 1) & 1), hz, layer_two))
 }
 
 pub(super) fn filter(
@@ -155,17 +165,18 @@ pub(super) fn filter(
     let mut rate = None;
     while pos < end {
         let head = take::<4>(r)?;
-        let (len, hz) = frame(head)?;
+        let (len, hz, layer_two) = frame(head)?;
+        info.format = if layer_two { "MP2" } else { "MP3" };
         require(
-            rate.is_none_or(|v| v == hz) && pos + len as u64 <= end,
-            "Invalid MP3 frame length or rate.",
+            rate.is_none_or(|v| v == (hz, layer_two)) && pos + len as u64 <= end,
+            "Invalid MPEG audio frame length, layer or rate.",
         )?;
-        rate = Some(hz);
+        rate = Some((hz, layer_two));
         w.write_all(&head)?;
         pump(r, len - 4, |buf| w.write_all(buf))?;
         pos += len as u64;
     }
-    require(rate.is_some(), "No MP3 audio.")?;
+    require(rate.is_some(), "No MPEG audio frames.")?;
     r.seek(SeekFrom::End(0))?;
     Ok(())
 }
