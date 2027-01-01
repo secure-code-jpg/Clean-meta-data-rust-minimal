@@ -135,7 +135,11 @@ fn ooxml(data: &[u8], path: &[u8], base: &'static str) -> io::Result<&'static st
                     if main {
                         require(kind.is_none(), "Duplicate Office content type.")?;
                         let raw = mime.as_deref().ok_or_else(bad)?;
-                        let prefix: &[u8] = if base=="Visio" { b"application/vnd.ms-visio." } else { PREFIX };
+                        let prefix: &[u8] = if base == "Visio" {
+                            b"application/vnd.ms-visio."
+                        } else {
+                            PREFIX
+                        };
                         let mime = raw.strip_prefix(prefix).ok_or_else(bad)?;
                         kind = Some(match (base, mime) {
                             ("Visio", b"drawing.main+xml") => "VSDX",
@@ -157,7 +161,10 @@ fn ooxml(data: &[u8], path: &[u8], base: &'static str) -> io::Result<&'static st
             Event::DocType(_) => return Err(invalid("DTD declarations are unsupported.")),
             Event::Eof => {
                 require(root && depth == 0, "Incomplete Office content types.")?;
-                require(base != "Visio" || kind.is_some(), "Missing Visio content type.")?;
+                require(
+                    base != "Visio" || kind.is_some(),
+                    "Missing Visio content type.",
+                )?;
                 return Ok(kind.unwrap_or(base));
             }
             _ => (),

@@ -10,8 +10,8 @@ mod compress;
 mod djvu;
 mod docs;
 mod ebml;
-mod exr;
 mod exchange;
+mod exr;
 mod flac;
 mod font;
 mod gif;
@@ -246,7 +246,10 @@ pub fn detect(bytes: &[u8]) -> Option<&'static str> {
         Some("EXR")
     } else if bytes.starts_with(b"wvpk") {
         Some("WavPack")
-    } else if bytes.starts_with(b"MAC ") && bytes.len()>=6 && (3980..=5000).contains(&u16::from_le_bytes([bytes[4],bytes[5]])) {
+    } else if bytes.starts_with(b"MAC ")
+        && bytes.len() >= 6
+        && (3980..=5000).contains(&u16::from_le_bytes([bytes[4], bytes[5]]))
+    {
         Some("APE")
     } else if bytes.starts_with(b"fLaC") {
         Some("FLAC")
@@ -270,7 +273,7 @@ pub fn detect(bytes: &[u8]) -> Option<&'static str> {
         Some("AIFC")
     } else if aac::prefix(bytes) {
         Some("AAC")
-    } else if bytes.first()==Some(&0xff) && bytes.get(1).is_some_and(|b| b & 0xe6 == 0xe4) {
+    } else if bytes.first() == Some(&0xff) && bytes.get(1).is_some_and(|b| b & 0xe6 == 0xe4) {
         Some("MP2")
     } else if bytes.starts_with(b"ID3")
         || bytes.first() == Some(&0xff) && bytes.get(1).is_some_and(|b| b & 0xe6 == 0xe2)
@@ -345,7 +348,7 @@ pub fn detect(bytes: &[u8]) -> Option<&'static str> {
     } else if tar::prefix(bytes) {
         Some("TAR")
     } else {
-        exchange::kind(bytes).or_else(||markup::text_kind(bytes))
+        exchange::kind(bytes).or_else(|| markup::text_kind(bytes))
     }
 }
 
@@ -390,10 +393,10 @@ fn run(
         "PBM" | "PGM" | "PPM" | "PAM" => netpbm::filter(r, w, &mut info)?,
         "AU" => audio::au(r, w, &mut info)?,
         "WAV" | "AIFF" | "AIFC" => audio::chunks(r, w, &mut info)?,
-        "EXR" => exr::filter(r,w,&mut info)?,
-        "Flat ODF" | "draw.io" | "TCX" | "XSPF" => xml_docs::filter(r,w,&mut info)?,
-        "OBJ" | "MTL" | "CUE" => exchange::filter(r,w,&mut info)?,
-        "WavPack" | "APE" => lossless::filter(r,w,&mut info)?,
+        "EXR" => exr::filter(r, w, &mut info)?,
+        "Flat ODF" | "draw.io" | "TCX" | "XSPF" => xml_docs::filter(r, w, &mut info)?,
+        "OBJ" | "MTL" | "CUE" => exchange::filter(r, w, &mut info)?,
+        "WavPack" | "APE" => lossless::filter(r, w, &mut info)?,
         "MP2" | "MP3" => mp3::filter(r, w, &mut info)?,
         "Ogg" => ogg::filter(r, w, &mut info)?,
         "Zip" => archive::filter(r, w, &mut info)?,

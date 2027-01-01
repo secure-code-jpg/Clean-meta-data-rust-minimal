@@ -21,14 +21,22 @@ fn retained(format: &str) -> Option<&'static str> {
         "draw.io" => "Diagram content, page names, IDs and embedded links remain.",
         "XSPF" => "Track details and locations, including file paths and URLs, remain.",
         "CUE" => "File paths, titles, track positions and playback directives remain.",
-        "OBJ" | "MTL" => "Names, inline comments, vertex colors and material or texture paths remain.",
-        "WavPack" | "APE" => "Only trailing APEv2 and ID3v1 tags are removed. Embedded audio wrappers remain.",
-        "EXR" => "Selected attributes are zeroed. Other camera, lens and image settings can remain.",
+        "OBJ" | "MTL" => {
+            "Names, inline comments, vertex colors and material or texture paths remain."
+        }
+        "WavPack" | "APE" => {
+            "Only trailing APEv2 and ID3v1 tags are removed. Embedded audio wrappers remain."
+        }
+        "EXR" => {
+            "Selected attributes are zeroed. Other camera, lens and image settings can remain."
+        }
         "GPX" => "Tracks, waypoint coordinates and times inside tracks stay in the file.",
         "PDF" => "Page content, annotations and attachments may still identify people.",
-        "VSDX" | "VSSX" | "VSTX" | "FODT" | "FODS" | "FODP" | "FODG" | "DOCX" | "XLSX" | "PPTX" | "DOTX" | "XLTX" | "POTX" | "PPSX" | "ODT" | "ODS" | "ODP"
-        | "ODG" | "ODF" | "ODC" | "ODI" | "ODM" | "OTT" | "OTS" | "OTP" | "OTG" | "DOC" | "XLS"
-        | "PPT" => "Comments, revision authors, hidden content and embedded files may remain.",
+        "VSDX" | "VSSX" | "VSTX" | "FODT" | "FODS" | "FODP" | "FODG" | "DOCX" | "XLSX" | "PPTX"
+        | "DOTX" | "XLTX" | "POTX" | "PPSX" | "ODT" | "ODS" | "ODP" | "ODG" | "ODF" | "ODC"
+        | "ODI" | "ODM" | "OTT" | "OTS" | "OTP" | "OTG" | "DOC" | "XLS" | "PPT" => {
+            "Comments, revision authors, hidden content and embedded files may remain."
+        }
         "KMZ" | "KML" => "Map locations and coordinates remain.",
         "Pages" | "Numbers" | "Keynote" => {
             "Document content, nested archives and iWork protobuf records remain."

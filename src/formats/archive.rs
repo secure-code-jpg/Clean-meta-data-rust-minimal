@@ -373,7 +373,10 @@ pub(super) fn filter(
         return office::filter(r, w, info);
     }
     if kind == "KRA" {
-        require(names.iter().any(|name| name=="maindoc.xml"),"Missing Krita document.")?;
+        require(
+            names.iter().any(|name| name == "maindoc.xml"),
+            "Missing Krita document.",
+        )?;
     }
     if !info.policy.enabled(Category::Other) {
         info.excluded = true;

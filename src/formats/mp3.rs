@@ -62,13 +62,13 @@ fn fields(mut data: &[u8], version: u8, info: &mut Report) {
 
 fn frame(header: [u8; 4]) -> io::Result<(usize, usize, bool)> {
     let [sync, flags, b, _] = header;
-    let layer_two=flags & 6 == 4;
+    let layer_two = flags & 6 == 4;
     let version = (flags >> 3) & 3;
     let bitrate = (b >> 4) as usize;
     let rate = ((b >> 2) & 3) as usize;
     require(
         sync == 0xff
-            && matches!(flags & 0xe6,0xe2|0xe4)
+            && matches!(flags & 0xe6, 0xe2 | 0xe4)
             && version != 1
             && rate < 3
             && (1..=14).contains(&bitrate),
@@ -81,12 +81,14 @@ fn frame(header: [u8; 4]) -> io::Result<(usize, usize, bool)> {
             _ => 2,
         };
     let samples = if layer_two {
-        let rates=if version==3 {
-            [0,32,48,56,64,80,96,112,128,160,192,224,256,320,384]
-        }else{
-            [0,8,16,24,32,40,48,56,64,80,96,112,128,144,160]
+        let rates = if version == 3 {
+            [
+                0, 32, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320, 384,
+            ]
+        } else {
+            [0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160]
         };
-        144000*rates[bitrate]
+        144000 * rates[bitrate]
     } else if version == 3 {
         144000
             * [
@@ -95,7 +97,7 @@ fn frame(header: [u8; 4]) -> io::Result<(usize, usize, bool)> {
     } else {
         72000 * [0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160][bitrate]
     };
-    Ok((samples / hz + usize::from((b >> 1) & 1), hz,layer_two))
+    Ok((samples / hz + usize::from((b >> 1) & 1), hz, layer_two))
 }
 
 pub(super) fn filter(
@@ -163,13 +165,13 @@ pub(super) fn filter(
     let mut rate = None;
     while pos < end {
         let head = take::<4>(r)?;
-        let (len, hz,layer_two) = frame(head)?;
-        info.format=if layer_two {"MP2"}else{"MP3"};
+        let (len, hz, layer_two) = frame(head)?;
+        info.format = if layer_two { "MP2" } else { "MP3" };
         require(
-            rate.is_none_or(|v| v == (hz,layer_two)) && pos + len as u64 <= end,
+            rate.is_none_or(|v| v == (hz, layer_two)) && pos + len as u64 <= end,
             "Invalid MPEG audio frame length, layer or rate.",
         )?;
-        rate = Some((hz,layer_two));
+        rate = Some((hz, layer_two));
         w.write_all(&head)?;
         pump(r, len - 4, |buf| w.write_all(buf))?;
         pos += len as u64;

@@ -39,6 +39,29 @@ assert {'application/vnd.oasis.opendocument.text-template',
         'application/vnd.openxmlformats-officedocument.spreadsheetml.template',
         'application/vnd.openxmlformats-officedocument.presentationml.template',
         'application/vnd.openxmlformats-officedocument.presentationml.slideshow'} <= supported
+assert {
+    'application/vnd.oasis.opendocument.text-flat-xml',
+    'application/vnd.oasis.opendocument.spreadsheet-flat-xml',
+    'application/vnd.oasis.opendocument.presentation-flat-xml',
+    'application/vnd.oasis.opendocument.graphics-flat-xml',
+    'application/vnd.ms-visio.drawing.main+xml',
+    'application/vnd.ms-visio.stencil.main+xml',
+    'application/vnd.ms-visio.template.main+xml',
+    'application/x-drawio',
+    'application/x-krita',
+    'image/x-exr',
+    'image/svg+xml-compressed',
+    'model/obj',
+    'model/mtl',
+    'audio/mp2',
+    'audio/x-speex+ogg',
+    'audio/x-speex',
+    'audio/x-wavpack',
+    'audio/x-ape',
+    'application/xspf+xml',
+    'application/x-cue',
+    'application/vnd.garmin.tcx+xml',
+} <= supported
 assert 'application/octet-stream' not in supported and 'inode/directory' not in supported
 ET.parse(root / 'data' / f'{app}.xml')
 assert app in (root / 'src' / 'main.rs').read_text()
