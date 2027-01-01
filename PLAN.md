@@ -30,7 +30,7 @@ The options dialog sends the same category flags to the restricted preview proce
 | [flate2 1.2.0](https://docs.rs/flate2/1.2.0/) | Inflate and deflate WOFF name tables, zlib SWF, SVGZ and raw Deflate 7z headers | `zlib-rs` only. WOFF2 name tables stay compressed. LZMA SWF is refused. |
 | [lzma-rs 0.3.0](https://docs.rs/lzma-rs/0.3.0/) | Decode an LZMA or LZMA2 7z header so timestamps and the comment can be removed | Default features disabled. Packed file bytes are not decompressed. The cleaned header is stored uncompressed. LZMA2 chunks are preflighted. |
 
-[Cargo.lock](Cargo.lock) pins transitive dependencies. Rust's standard library supplies the worker thread, atomics, bounded buffering and path handling. The project forbids unsafe code in its own crates. The runtime supplies Wayland and Mesa. No external tag-removal executables are invoked.
+[Cargo.lock](Cargo.lock) pins transitive dependencies. The offline Flatpak build uses Cargo's checksums for every registry crate, including build tools such as `cc` and `find-msvc-tools` and the `thiserror` derive macros. Rust's standard library supplies the worker thread, atomics, bounded buffering and path handling. The project forbids unsafe code in its own crates. The runtime supplies Wayland and Mesa. No external tag-removal executables are invoked.
 
 ## Why the filters are local
 
