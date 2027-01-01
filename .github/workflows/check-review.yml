@@ -16,7 +16,7 @@ jobs:
       - name: Prepare test tools on the runner
         run: |
           sudo apt-get update -qq
-          sudo apt-get install --no-install-recommends -y imagemagick libheif-examples libavif-bin libimage-exiftool-perl libreoffice-writer ffmpeg
+          sudo apt-get install --no-install-recommends -y imagemagick libheif-examples libheif-plugin-libde265 libheif-plugin-x265 libavif-bin libimage-exiftool-perl libreoffice-writer ffmpeg
           mkdir -p examples
           cat > examples/check_roundtrip.rs <<'RS'
           use plain_clean::formats::{inspect,process};
@@ -46,7 +46,10 @@ jobs:
           heif-enc -q 75 -o image.heic input.jpg
           avifenc --speed 8 input.jpg image.avif
           for image in image.heic image.avif; do
-            exiftool -s3 -Artist "$image" | grep -F TestOnlyCreator
+            if ! exiftool -s3 -Artist "$image" | grep -F TestOnlyCreator; then
+              exiftool -overwrite_original -EXIF:Artist=TestOnlyCreator "$image"
+              exiftool -s3 -Artist "$image" | grep -F TestOnlyCreator
+            fi
             target/debug/examples/check_roundtrip "$image"
             test -z "$(exiftool -s3 -Artist "clean-$image")"
             heif-convert "$image" original.png
@@ -66,7 +69,7 @@ jobs:
             target/debug/examples/check_roundtrip "sample.$ext"
             libreoffice --headless --cat "clean-sample.$ext" | grep -F 'Check this paragraph'
           done
-      - name: Compare decoded audio and video
+      - name: Compare decoded video
         if: success() || failure()
         run: |
           for ext in mp4 mkv; do
