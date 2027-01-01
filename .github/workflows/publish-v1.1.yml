@@ -1,0 +1,63 @@
+name: Publish plain-clean v1.1
+on:
+  push:
+    branches: ['publish/flatpak-v1.1']
+    paths: ['.github/workflows/publish-v1.1.yml']
+permissions:
+  actions: read
+  contents: write
+jobs:
+  publish:
+    if: github.repository == 'secure-code-jpg/Clean-meta-data-rust-minimal' && github.event.before == '8702b3eda58dd4e9cf01c6c633f333515a6a4bfb'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: secure-code-jpg/Clean-meta-data-rust-minimal
+      COMMIT: 8702b3eda58dd4e9cf01c6c633f333515a6a4bfb
+      TAG: v1.1
+      FILE: plain-clean.flatpak
+    steps:
+      - name: Verify the successful main build and both digests
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(gh api repos/$GH_REPO/commits/main --jq .sha)" = "$COMMIT"
+          gh api repos/$GH_REPO/actions/runs/53109049097 | jq -e --arg commit "$COMMIT" '.head_branch == "main" and .event == "push" and .head_sha == $commit and .path == ".github/workflows/check.yml" and .conclusion == "success"'
+          gh api repos/$GH_REPO/actions/artifacts/18389611485 | jq -e '.workflow_run.id == 53109049097 and .name == "plain-clean-linux-x86_64" and .expired == false and .digest == "sha256:f6f57312137f9bba3302c2110a8bedc9ea3da4228e98bda45c86121abfb273bd"'
+          gh api repos/$GH_REPO/actions/artifacts/18389611485/zip > build.zip
+          echo 'f6f57312137f9bba3302c2110a8bedc9ea3da4228e98bda45c86121abfb273bd  build.zip' | sha256sum -c -
+          test "$(unzip -Z1 build.zip)" = "$FILE"
+          unzip -p build.zip "$FILE" > "$FILE"
+          echo "6ab545851a5bbc386a71f1333c88611ff7d54f4b9e0fde59b66bcff1828126c5  $FILE" | sha256sum -c -
+          sha256sum "$FILE" > "$FILE.sha256"
+          echo "b9e0748de368160d518e97e8a28797c454f9ad6f991352c4db43958a3263bf55  $FILE.sha256" | sha256sum -c -
+      - name: Publish both downloads at the verified main commit
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > notes.md <<'NOTES'
+          plain-clean v1.1 adds cleanup options, output verification and more file formats.
+
+          - Choose which metadata to remove from supported images, PDFs and Office files.
+          - Keep JPEG, PNG and WebP rotation and mirroring by default.
+          - Verify each output before replacing an original. The batch summary shows verified files, removed blocks, skips, failures and cancellations.
+          - Clean additional formats including Office templates, M4B, 7z, MSG, DjVu, TTF, OTF, KMZ, 3MF and iWork packages.
+          - Skip Android APKs, including renamed packages, to protect their signatures.
+
+          The Linux x86_64 Flatpak requests only the Wayland socket and uses desktop portals for file access.
+
+          Download both files into the same directory and verify the Flatpak before installing.
+
+          ```sh
+          sha256sum -c plain-clean.flatpak.sha256
+          flatpak install --user --bundle ./plain-clean.flatpak
+          ```
+
+          [GitHub build](https://github.com/secure-code-jpg/Clean-meta-data-rust-minimal/actions/runs/53109049097) · [All changes since v1.0](https://github.com/secure-code-jpg/Clean-meta-data-rust-minimal/compare/v1.0...v1.1)
+          NOTES
+          test "$(gh api repos/$GH_REPO/commits/main --jq .sha)" = "$COMMIT"
+          gh api "repos/$GH_REPO/git/matching-refs/tags/$TAG" | jq -e --arg tag "refs/tags/$TAG" 'all(.[]; .ref != $tag)'
+          gh release create "$TAG" "$FILE" "$FILE.sha256" --target "$COMMIT" --title "plain-clean $TAG" --notes-file notes.md --latest
+          gh api "repos/$GH_REPO/git/ref/tags/$TAG" | jq -e --arg commit "$COMMIT" '.object.sha == $commit'
+          gh api "repos/$GH_REPO/releases/tags/$TAG" | jq -e '.draft == false and .prerelease == false and (.assets | length == 2 and any(.name == "plain-clean.flatpak" and .digest == "sha256:6ab545851a5bbc386a71f1333c88611ff7d54f4b9e0fde59b66bcff1828126c5") and any(.name == "plain-clean.flatpak.sha256" and .digest == "sha256:b9e0748de368160d518e97e8a28797c454f9ad6f991352c4db43958a3263bf55"))'
