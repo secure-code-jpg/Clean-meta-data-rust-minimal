@@ -282,9 +282,6 @@ fn classify(names: &[String], mime: Option<&[u8]>) -> &'static str {
     if names.iter().any(|name| lower(name).ends_with(".kml")) {
         return "KMZ";
     }
-    if names.iter().any(|n| n == "AndroidManifest.xml") {
-        return "APK";
-    }
     if names.iter().any(|n| n == "META-INF/MANIFEST.MF") {
         return "JAR";
     }
@@ -328,6 +325,13 @@ pub(super) fn filter(
         )?;
         let name = file.name().map_err(|_| bad())?.into_owned();
         require(safe_name(&name), "Unsafe ZIP entry name.")?;
+        // APK v2/v3 signing authenticates ZIP metadata as well as payloads.
+        // Refuse before classification, even if renamed or also containing
+        // another package type's marker.
+        require(
+            name != "AndroidManifest.xml",
+            "Android APKs are refused because rewriting ZIP metadata can invalidate their signatures.",
+        )?;
         let size = file.size();
         expanded = expanded.checked_add(size).ok_or_else(bad)?;
         require(
