@@ -42,7 +42,7 @@ fn read(raw: &[u8], truncated: bool) -> io::Result<Option<u8>> {
         return Ok(None);
     };
     let mut value = None;
-    for entry in entries.chunks_exact(12) {
+    for entry in entries.as_chunks::<12>().0 {
         if word(entry) == 0x112 && word(&entry[2..]) == 3 && long(&entry[4..]) == 1 {
             let n = word(&entry[8..]);
             if (1..=8).contains(&n) {
