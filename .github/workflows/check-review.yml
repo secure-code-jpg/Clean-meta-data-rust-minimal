@@ -107,15 +107,17 @@ jobs:
           done
       - name: Extract cleaned 7z archives and compare file bytes
         run: |
+          dpkg -L 7zip | grep bin
+          seven=$(command -v 7z || command -v 7zz || command -v 7za || command -v 7zr)
           mkdir -p samples
           printf 'Archive test content\n' > samples/first.txt
           printf 'Second synthetic file\n' > samples/second.txt
           touch -d 2020-01-01 samples/*.txt
           for mode in on off; do
-            7zz a -t7z -mhc="$mode" "sample-$mode.7z" samples/*.txt
+            "$seven" a -t7z -mhc="$mode" "sample-$mode.7z" samples/*.txt
             target/debug/examples/check_roundtrip "sample-$mode.7z"
-            7zz t "clean-sample-$mode.7z"
-            7zz x "clean-sample-$mode.7z" -o"out-$mode"
+            "$seven" t "clean-sample-$mode.7z"
+            "$seven" x "clean-sample-$mode.7z" -o"out-$mode"
             cmp samples/first.txt "out-$mode/samples/first.txt"
             cmp samples/second.txt "out-$mode/samples/second.txt"
           done
