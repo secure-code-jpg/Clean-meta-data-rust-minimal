@@ -74,8 +74,8 @@ fn root(node: &BytesStart<'_>, w: &mut impl Write, info: &mut Report) -> io::Res
     for (i, attr) in node.attributes().enumerate() {
         require(i < 256, "Too many root attributes.")?;
         let attr = attr.map_err(|_| bad())?;
-        let key = attr.key.as_ref();
-        let value = attr.value.as_ref();
+        let key = attr.key.into_inner().as_bytes();
+        let value = attr.value.as_bytes();
         match (format, key) {
             ("Flat ODF", b"xmlns:office") => valid_namespace = value == OFFICE,
             ("Flat ODF", b"office:mimetype") => info.format = document_type(value)?,
@@ -92,15 +92,15 @@ fn root(node: &BytesStart<'_>, w: &mut impl Write, info: &mut Report) -> io::Res
             _ => (),
         }
     }
-    let name = node.name();
+    let name = node.name().into_inner().as_bytes();
     let valid = match format {
-        "KRA" => name.as_ref() == b"document-info",
+        "KRA" => name == b"document-info",
         "Flat ODF" => {
-            valid_namespace && info.format != format && name.as_ref() == b"office:document"
+            valid_namespace && info.format != format && name == b"office:document"
         }
-        "draw.io" => name.as_ref() == b"mxfile",
-        "XSPF" => valid_namespace && name.as_ref() == b"playlist",
-        "TCX" => valid_namespace && name.as_ref() == b"TrainingCenterDatabase",
+        "draw.io" => name == b"mxfile",
+        "XSPF" => valid_namespace && name == b"playlist",
+        "TCX" => valid_namespace && name == b"TrainingCenterDatabase",
         _ => false,
     };
     require(valid, "Unexpected document type or namespace.")?;
@@ -109,14 +109,14 @@ fn root(node: &BytesStart<'_>, w: &mut impl Write, info: &mut Report) -> io::Res
         w.write_all(b"<mxfile")?;
         for a in node.attributes() {
             let a = a.map_err(|_| bad())?;
-            if editor_key(a.key.as_ref()) {
+            if editor_key(a.key.into_inner().as_bytes()) {
                 continue;
             }
-            let quote = if a.value.contains(&b'"') { b'\'' } else { b'"' };
+            let quote = if a.value.as_bytes().contains(&b'"') { b'\'' } else { b'"' };
             w.write_all(b" ")?;
-            w.write_all(a.key.as_ref())?;
+            w.write_all(a.key.into_inner().as_bytes())?;
             w.write_all(&[b'=', quote])?;
-            w.write_all(&a.value)?;
+            w.write_all(a.value.as_bytes())?;
             w.write_all(&[quote])?;
         }
         w.write_all(b">")?;
@@ -158,8 +158,8 @@ fn empty_basic(reader: &mut Reader<&[u8]>, node: &BytesStart<'_>) -> io::Result<
     let mut attrs = node.attributes();
     let lang = attrs.next().ok_or_else(bad)?.map_err(|_| bad())?;
     require(
-        lang.key.as_ref() == b"script:language"
-            && lang.value.as_ref() == b"ooo:Basic"
+        lang.key.into_inner().as_bytes() == b"script:language"
+            && lang.value.as_bytes() == b"ooo:Basic"
             && attrs.next().is_none(),
         error,
     )?;
@@ -167,17 +167,17 @@ fn empty_basic(reader: &mut Reader<&[u8]>, node: &BytesStart<'_>) -> io::Result<
     loop {
         match reader.read_event().map_err(|_| bad())? {
             Event::Text(t) if t.trim_ascii().is_empty() => (),
-            Event::Empty(n) if !placeholder && n.name().as_ref() == b"ooo:libraries" => {
+            Event::Empty(n) if !placeholder && n.name().as_ref() == "ooo:libraries" => {
                 for a in n.attributes() {
                     let a = a.map_err(|_| bad())?;
                     require(
-                        matches!(a.key.as_ref(), b"xmlns:ooo" | b"xmlns:xlink"),
+                        matches!(a.key.into_inner().as_bytes(), b"xmlns:ooo" | b"xmlns:xlink"),
                         error,
                     )?;
                 }
                 placeholder = true;
             }
-            Event::End(e) if placeholder && e.name().as_ref() == b"office:script" => return Ok(()),
+            Event::End(e) if placeholder && e.name().as_ref() == "office:script" => return Ok(()),
             _ => return Err(invalid(error)),
         }
     }
@@ -212,15 +212,15 @@ pub(super) fn rewrite(data: &[u8], w: &mut impl Write, info: &mut Report) -> io:
                 require(
                     info.format == "KRA"
                         && !seen
-                        && d.starts_with(b"document-info")
-                        && !d.contains(&b'['),
+                        && d.as_bytes().starts_with(b"document-info")
+                        && !d.as_bytes().contains(&b'['),
                     "Unsupported XML doctype.",
                 )?;
             }
             ref e @ (Event::Start(ref node) | Event::Empty(ref node)) => {
                 let empty = matches!(e, Event::Empty(_));
                 let key = node.name();
-                let name = key.as_ref();
+                let name = key.into_inner().as_bytes();
                 require(
                     depth < 128 && name.len() <= 256 && to - from <= 1024 * 1024,
                     "Oversized XML element.",
@@ -235,7 +235,7 @@ pub(super) fn rewrite(data: &[u8], w: &mut impl Write, info: &mut Report) -> io:
                 }
                 require(
                     !matches!(
-                        node.local_name().as_ref(),
+                        node.local_name().into_inner().as_bytes(),
                         b"Signature" | b"signature" | b"encryption-data"
                     ),
                     "Signed or encrypted document.",
@@ -288,7 +288,7 @@ pub(super) fn rewrite(data: &[u8], w: &mut impl Write, info: &mut Report) -> io:
                 if skip.is_some() && info.capturing() && !v.trim_ascii().is_empty() =>
             {
                 if let Some(name) = parents.last() {
-                    info.text(&String::from_utf8_lossy(name), v);
+                    info.text(&String::from_utf8_lossy(name), v.as_bytes());
                 }
             }
             Event::CData(_) | Event::GeneralRef(_) if depth == 0 => return Err(bad()),

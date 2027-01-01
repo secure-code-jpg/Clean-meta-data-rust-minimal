@@ -74,7 +74,7 @@ fn xml(data: &[u8], info: &mut Report, show: bool) -> io::Result<()> {
                     root = true;
                 }
                 key.clear();
-                key.extend_from_slice(node.local_name().as_ref());
+                key.extend_from_slice(node.local_name().into_inner().as_bytes());
                 require(
                     key != b"encryption-data",
                     "Encrypted documents are unsupported.",
@@ -85,7 +85,7 @@ fn xml(data: &[u8], info: &mut Report, show: bool) -> io::Result<()> {
                 }
             }
             Event::Text(v) if show && info.capturing() && !key.is_empty() => {
-                let val: &[u8] = v.as_ref();
+                let val = v.as_bytes();
                 if !val.iter().all(u8::is_ascii_whitespace) {
                     info.text(&String::from_utf8_lossy(&key), val);
                 }
@@ -114,27 +114,27 @@ fn ooxml(data: &[u8], path: &[u8], base: &'static str) -> io::Result<&'static st
             Event::Start(node) => {
                 if depth == 0 {
                     require(
-                        !root && node.local_name().as_ref() == b"Types",
+                        !root && node.local_name().into_inner().as_bytes() == b"Types",
                         "Invalid Office types.",
                     )?;
                     root = true;
                 }
                 depth += 1;
                 require(depth <= 2, "Nested Office content types.")?;
-                if node.local_name().as_ref() == b"Override" {
+                if node.local_name().into_inner().as_bytes() == b"Override" {
                     let mut main = false;
                     let mut mime = None;
                     for attribute in node.attributes() {
                         let attribute = attribute.map_err(|_| bad())?;
-                        match attribute.key.as_ref() {
-                            b"PartName" => main = attribute.value.as_ref() == path,
+                        match attribute.key.into_inner().as_bytes() {
+                            b"PartName" => main = attribute.value.as_bytes() == path,
                             b"ContentType" => mime = Some(attribute.value),
                             _ => (),
                         }
                     }
                     if main {
                         require(kind.is_none(), "Duplicate Office content type.")?;
-                        let raw = mime.as_deref().ok_or_else(bad)?;
+                        let raw = mime.as_deref().ok_or_else(bad)?.as_bytes();
                         let prefix: &[u8] = if base == "Visio" {
                             b"application/vnd.ms-visio."
                         } else {

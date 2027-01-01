@@ -65,7 +65,7 @@ fn button(text: &str) -> egui::Button<'_> {
 
 fn panel(ctx: &egui::Context) -> Frame {
     Frame::new()
-        .fill(ctx.style().visuals.panel_fill)
+        .fill(ctx.global_style().visuals.panel_fill)
         .inner_margin(18)
 }
 
@@ -157,7 +157,7 @@ pub struct App {
 impl App {
     pub fn new(ctx: &egui::Context, paths: Vec<PathBuf>) -> Self {
         ctx.set_theme(egui::Theme::Dark);
-        ctx.style_mut(|style| {
+        ctx.global_style_mut(|style| {
             style.animation_time = 0.0;
             style.spacing.item_spacing = egui::vec2(9.0, 9.0);
             style.spacing.button_padding = egui::vec2(13.0, 6.0);
@@ -516,8 +516,7 @@ impl App {
 }
 
 impl eframe::App for App {
-    fn ui(&mut self, root: &mut egui::Ui, _frame: &mut eframe::Frame) {
-        let ctx = root.ctx().clone();
+    fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.poll();
         if ctx.input(|i| i.viewport().close_requested()) {
             if let Some(job) = &self.job {
@@ -531,6 +530,13 @@ impl eframe::App for App {
         if self.closing && self.job.is_none() {
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
         }
+        if self.job.is_some() {
+            ctx.request_repaint_after(INTERVAL.saturating_sub(self.checked.elapsed()));
+        }
+    }
+
+    fn ui(&mut self, root: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        let ctx = root.ctx().clone();
         self.header(root);
         self.footer(root);
         self.details(root);
@@ -558,7 +564,7 @@ mod tests {
         let app = App::new(&ctx, Vec::new());
         assert!(app.job.is_none());
         assert_eq!(ctx.theme(), egui::Theme::Dark);
-        assert!(ctx.style().visuals.dark_mode);
+        assert!(ctx.global_style().visuals.dark_mode);
     }
 
     #[test]
